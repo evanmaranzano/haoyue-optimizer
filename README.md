@@ -1,55 +1,44 @@
-# 皓月定制优化工具
+# 皓月定制优化工具 v4.0 (Unified Edition)
 
-Windows 系统/游戏/隐私优化 CLI，模块化架构，支持：
+Windows 11 专业版深度优化 CLI + 独立 PowerShell 脚本，**单一统一配置**（不再拆分 `safe` / `aggressive` 档位），融合 Chris Titus WinUtil（26.11）与 Win11Debloat（2026）最佳实践，支持：
 
 - `scan → plan → apply → verify → rollback → report`
-- 147 个 catalog 优化项 / 374 个 actions
-- 73 个旧版 legacy 项完整迁移矩阵
-- safe / aggressive 两档预设（aggressive 包含全部 safe）
-- 动作级 backup 和 rollback
-- `no_printer` / `kiosk` / `server_no_print` / `extreme_only` 场景必须通过 `--profile` 显式启用
+- **单一统一配置 (`default`)**：针对 Win11 专业版 + 全关 Defender + 开发 /《无畏契约》/ Tailscale / OBS 场景
+- **强保护硬白名单**：绝对不禁用微软商店（`AppXSvc`/`ClipSVC`/`InstallService`/`TokenBroker`/`wuauserv`/`BITS`/`DoSvc` 等）、Vanguard（`vgc`/`vgk`）、Tailscale/VPN（`BFE`/`MpsSvc`/`RasMan`）、蓝牙耳机（`BthHFSrv`）、无线电管理（`RmSvc`）、Print-to-PDF（`Spooler`）、输入法与剪贴板（`TabletInputService`）
+- **一键修复商店服务**：`repair-store-safe`（CLI 与交互菜单均内置）
+- **动作级自动备份与一键回滚**：`rollback latest`
+- **附带零依赖单文件 PowerShell 版**：`scripts/Win11-Optimize-Pro.ps1`
+
+## v4.0 核心修复与开源融合
+
+- 修复 `gaming.py` / `network.py` 中 MMCSS 注册表路径漏写 `NT` 导致的无效写入
+- 移除误禁 `XblAuthManager` / `RmSvc` / `BthHFSrv` / `RasMan` / `TabletInputService` 的服务隐患
+- 移除 `AutoRestartShell=0`、`lsass.exe` 低优先级 IFEO、`OverlayTestMode=0`、`fsutil 8dot3name set 0`、`MouseDataQueueSize=16`、`Disk\TimeOutValue=0`、`useplatformtick` 等高危或反向 Bug
+- 融合 **Win11Debloat 2026**：关闭 Copilot、Recall、Click to Do、`WSAIFabricSvc`、画图/记事本 AI、Edge AI 侧边栏与购物助手、任务栏“结束任务”、取消启动延迟、安全精简预装 UWP
+- 融合 **Chris Titus WinUtil 26.11**：Win11 专业版更新策略（仅通知下载 + 禁止自动覆盖驱动 + 功能更新延迟 365 天 + 质量补丁延迟 4 天）、关闭活动历史云上传但保留本地剪贴板历史（`Win + V`）
 
 ## 快速运行
 
 ```powershell
-# 只读
+# 只读体检与生成计划
 python -m haoyue_optimizer.main doctor
-python -m haoyue_optimizer.main plan --preset safe --out safe-plan.json
-python -m haoyue_optimizer.main plan --preset aggressive --profile no_printer --out no-printer-plan.json
+python -m haoyue_optimizer.main scan
+python -m haoyue_optimizer.main plan --out plan.json
 
-# 应用计划需要管理员 PowerShell
-python -m haoyue_optimizer.main apply --plan safe-plan.json --yes
+# 应用计划（管理员 PowerShell，运行前请先在安全中心关闭“篡改保护”）
+python -m haoyue_optimizer.main apply --plan plan.json --yes
 python -m haoyue_optimizer.main rollback latest
 
-# 仅修复当前处于 Disabled 的 Store-safe 受保护服务；同样生成备份
+# 一键修复被旧工具禁用的微软商店受保护服务
 python -m haoyue_optimizer.main repair-store-safe
-```
 
-## 打包
-
-```powershell
-C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓月定制优化工具-v3.spec --distpath F:/haoyue-optimizer/dist --workpath F:/haoyue-optimizer/build
+# 或直接运行附带的独立 PowerShell 脚本
+powershell -ExecutionPolicy Bypass -File .\scripts\Win11-Optimize-Pro.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File .\scripts\Win11-Optimize-Pro.ps1
 ```
 
 ## 测试
 
 ```powershell
-python -m unittest discover -s F:/haoyue-optimizer/tests -t F:/haoyue-optimizer -v
+python -m unittest discover -s tests -v
 ```
-
-## 目录
-
-```text
-haoyue_optimizer/              # 源码
-haoyue_optimizer/data/         # migration_matrix.json
-haoyue_optimizer/core/         # action/backend/planner/executor/backup/report
-haoyue_optimizer/optimizations/ # catalog + 分类优化项
-tests/                         # 单元测试
-docs/                          # 设计、计划、迁移矩阵
-legacy/                        # 旧版单文件与旧 spec 备份
-```
-
-## 注意
-
-- 真实管理员 apply/rollback 仍需按最小 safe plan 单独验证。
-- 普通 safe/aggressive 不包含显式场景项；交互式“自定义选择”会展示这些项，但仍需逐项选择。

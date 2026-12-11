@@ -23,13 +23,16 @@ class FakeScheduledTaskBackend:
 
 class WindowsScheduledTaskBackend:
     def get(self, path: str) -> dict[str, Any] | None:
-        result = subprocess.run(
-            ["schtasks", "/Query", "/TN", path, "/FO", "LIST", "/V"],
-            capture_output=True,
-            text=True,
-            encoding="gbk",
-            errors="ignore",
-        )
+        try:
+            result = subprocess.run(
+                ["schtasks", "/Query", "/TN", path, "/FO", "LIST", "/V"],
+                capture_output=True,
+                text=True,
+                encoding="gbk",
+                errors="ignore",
+            )
+        except FileNotFoundError:
+            return None
         if result.returncode != 0:
             return None
         text = result.stdout.lower()

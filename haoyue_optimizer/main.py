@@ -5,12 +5,11 @@ import json
 import sys
 from pathlib import Path
 
-from haoyue_optimizer import PRESETS, VERSION
+from haoyue_optimizer import DEFAULT_PRESET, PRESETS, VERSION
 from haoyue_optimizer.core.admin import is_admin
 from haoyue_optimizer.core.backup import latest_backup, read_backup
 from haoyue_optimizer.core.executor import apply_plan, rollback_backup
 from haoyue_optimizer.core.planner import (
-    EXPLICIT_PROFILES,
     build_plan,
     build_store_safe_repair_plan,
 )
@@ -34,16 +33,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="皓月定制优化工具")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    scan_parser = sub.add_parser("scan", help="扫描指定预设当前状态")
-    scan_parser.add_argument("--preset", default="safe", choices=PRESETS.keys())
-    scan_parser.add_argument("--profile", action="append", choices=sorted(EXPLICIT_PROFILES), default=[])
+    scan_parser = sub.add_parser("scan", help="扫描统一配置当前状态")
+    scan_parser.add_argument("--preset", default=DEFAULT_PRESET, choices=PRESETS.keys())
 
-    sub.add_parser("doctor", help="只读体检全部预设")
-    sub.add_parser("presets", help="查看预设说明")
+    sub.add_parser("doctor", help="只读体检统一配置")
+    sub.add_parser("presets", help="查看配置说明")
 
     plan_parser = sub.add_parser("plan", help="生成 JSON 变更计划")
-    plan_parser.add_argument("--preset", default="safe", choices=PRESETS.keys())
-    plan_parser.add_argument("--profile", action="append", choices=sorted(EXPLICIT_PROFILES), default=[])
+    plan_parser.add_argument("--preset", default=DEFAULT_PRESET, choices=PRESETS.keys())
     plan_parser.add_argument("--out")
 
     apply_parser = sub.add_parser("apply", help="应用 JSON 变更计划")
@@ -58,13 +55,13 @@ def main(argv: list[str] | None = None) -> int:
     report_parser.add_argument("--plan", required=True)
     report_parser.add_argument("--backup", required=True)
 
-    repair_parser = sub.add_parser("repair-store-safe", help="修复被禁用 Store-safe 服务为推荐启动类型")
+    repair_parser = sub.add_parser("repair-store-safe", help="修复被禁用的 Store-safe 受保护服务")
     repair_parser.add_argument("--yes", action="store_true", help="跳过确认")
 
     args = parser.parse_args(argv)
 
     if args.command == "scan":
-        plan = build_plan(args.preset, enabled_profiles=set(args.profile))
+        plan = build_plan(args.preset)
         print(_format_scan(plan))
         return 0
 
@@ -77,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "plan":
-        plan = build_plan(args.preset, enabled_profiles=set(args.profile))
+        plan = build_plan(args.preset)
         text = json.dumps(plan, ensure_ascii=False, indent=2)
         if args.out:
             Path(args.out).write_text(text, encoding="utf-8")
@@ -171,7 +168,7 @@ def _format_scan(plan: dict) -> str:
     items = plan["items"]
     risk_counts: dict[str, int] = {}
     lines = []
-    lines.append(f"  {BOLD}预设: {preset}{RESET}  ({len(items)} 项)")
+    lines.append(f"  {BOLD}配置: {preset}{RESET}  ({len(items)} 项)")
     lines.append("")
     for item in items:
         r = item["risk"]
@@ -197,7 +194,7 @@ def _format_presets() -> str:
 
 def _format_doctor() -> str:
     lines = []
-    lines.append(f"  {BOLD}系统体检{RESET}")
+    lines.append(f"  {BOLD}系统体检 (v{VERSION}){RESET}")
     lines.append(f"  {'─' * 48}")
     for preset in PRESETS:
         plan = build_plan(preset)

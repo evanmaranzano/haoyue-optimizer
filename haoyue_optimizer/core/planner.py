@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from haoyue_optimizer import VERSION
+from haoyue_optimizer import DEFAULT_PRESET, VERSION
 from haoyue_optimizer.core.compat import (
     STORE_SAFE_DEFAULT_START_TYPES,
     is_amd_cpu,
@@ -16,8 +16,6 @@ from haoyue_optimizer.core.registry import WindowsRegistryBackend
 from haoyue_optimizer.core.scheduled_task import WindowsScheduledTaskBackend
 from haoyue_optimizer.core.service import ServiceStartTypeAction, WindowsServiceBackend
 from haoyue_optimizer.optimizations.catalog import get_optimizations
-
-# ── Hardware context cache (populated once per process lifetime) ──
 
 _hw: dict = {}
 
@@ -34,15 +32,11 @@ def _ensure_hw() -> dict:
 
 
 def reset_hw_cache() -> None:
-    """Reset the hardware detection cache.  Used in tests to avoid real
-    hardware detection calls leaking across test cases."""
     global _hw
     _hw = {}
 
 
-# ── Explicit opt-in profiles ──
-
-EXPLICIT_PROFILES = frozenset({"no_printer", "kiosk", "server_no_print", "extreme_only"})
+EXPLICIT_PROFILES: frozenset[str] = frozenset()
 
 
 def _applies_to_current_system(
@@ -50,16 +44,6 @@ def _applies_to_current_system(
     enabled_profiles: set[str] | frozenset[str] | None = None,
     hw_context: dict | None = None,
 ) -> bool:
-    """Return True when all applicability constraints match the current hardware.
-
-    Supported tags:
-      - intel_hybrid_only  → skip on non-Intel-hybrid
-      - amd_only           → skip on non-AMD
-      - desktop_only       → skip on laptop
-      - laptop_only        → skip on desktop
-      - no_printer / kiosk / server_no_print / extreme_only
-                            → never auto-apply (explicit opt-in)
-    """
     hw = hw_context if hw_context is not None else _ensure_hw()
 
     explicit_tags = set(applicability) & EXPLICIT_PROFILES
@@ -79,7 +63,7 @@ def _applies_to_current_system(
 
 
 def build_plan(
-    preset: str,
+    preset: str = DEFAULT_PRESET,
     registry_backend=None,
     service_backend=None,
     task_backend=None,
@@ -89,15 +73,7 @@ def build_plan(
     hw_context: dict | None = None,
     enabled_profiles: set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
-    """Build a plan of optimizations for the given preset.
-
-    Parameters
-    ----------
-    hw_context : dict, optional
-        Override hardware detection for testing.  Must contain keys
-        ``is_intel_hybrid`` (bool), ``is_amd`` (bool), ``is_laptop`` (bool).
-        When omitted, real hardware detection is performed on first call.
-    """
+    """Build the unified optimization plan."""
     registry_backend = registry_backend or WindowsRegistryBackend()
     service_backend = service_backend or WindowsServiceBackend()
     task_backend = task_backend or WindowsScheduledTaskBackend()
@@ -105,14 +81,9 @@ def build_plan(
     items = []
 
     for optimization in get_optimizations():
-        # Preset filtering
-        if preset == "aggressive":
-            if optimization.preset not in ("safe", "aggressive"):
-                continue
-        elif optimization.preset != preset:
+        if preset != DEFAULT_PRESET and optimization.preset != preset:
             continue
 
-        # Hardware applicability filtering
         if not _applies_to_current_system(
             optimization.applicability,
             enabled_profiles,

@@ -1,20 +1,29 @@
 from __future__ import annotations
 
-import winreg
+try:
+    import winreg
+except ImportError:  # pragma: no cover - allows running unit tests on Linux/macOS
+    winreg = None  # type: ignore[assignment]
+
 from dataclasses import dataclass
 from typing import Any
 
-_ROOTS = {
-    "HKLM": winreg.HKEY_LOCAL_MACHINE,
-    "HKCU": winreg.HKEY_CURRENT_USER,
-    "HKCR": winreg.HKEY_CLASSES_ROOT,
-}
-_W64 = getattr(winreg, "KEY_WOW64_64KEY", 0)
-_VALUE_TYPES = {
-    "dword": winreg.REG_DWORD,
-    "sz": winreg.REG_SZ,
-    "binary": winreg.REG_BINARY,
-}
+if winreg is not None:
+    _ROOTS = {
+        "HKLM": winreg.HKEY_LOCAL_MACHINE,
+        "HKCU": winreg.HKEY_CURRENT_USER,
+        "HKCR": winreg.HKEY_CLASSES_ROOT,
+    }
+    _W64 = getattr(winreg, "KEY_WOW64_64KEY", 0)
+    _VALUE_TYPES = {
+        "dword": winreg.REG_DWORD,
+        "sz": winreg.REG_SZ,
+        "binary": winreg.REG_BINARY,
+    }
+else:
+    _ROOTS = {}
+    _W64 = 0
+    _VALUE_TYPES = {}
 
 
 class FakeRegistryBackend:
@@ -34,6 +43,8 @@ class FakeRegistryBackend:
 
 class WindowsRegistryBackend:
     def read(self, root: str, path: str, name: str) -> dict[str, Any] | None:
+        if winreg is None:
+            return None
         try:
             with winreg.OpenKey(_ROOTS[root], path, 0, winreg.KEY_READ | _W64) as key:
                 value, kind = winreg.QueryValueEx(key, name)
@@ -42,10 +53,14 @@ class WindowsRegistryBackend:
             return None
 
     def write(self, root: str, path: str, name: str, value: Any, value_type: str) -> None:
+        if winreg is None:
+            raise RuntimeError("WindowsRegistryBackend requires Windows (winreg)")
         with winreg.CreateKeyEx(_ROOTS[root], path, 0, winreg.KEY_WRITE | _W64) as key:
             winreg.SetValueEx(key, name, 0, _VALUE_TYPES[value_type], value)
 
     def delete(self, root: str, path: str, name: str) -> None:
+        if winreg is None:
+            return
         try:
             with winreg.OpenKey(_ROOTS[root], path, 0, winreg.KEY_WRITE | _W64) as key:
                 winreg.DeleteValue(key, name)

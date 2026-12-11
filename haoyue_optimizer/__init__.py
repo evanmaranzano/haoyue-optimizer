@@ -1,6 +1,7 @@
-VERSION = "3.4.0"
+VERSION = "4.0.0"
+
+DEFAULT_PRESET = "default"
 
 PRESETS = {
-    "safe": "安全模式：仅低风险、可直接恢复的优化项（Store-safe 受保护）",
-    "aggressive": "激进模式：包含游戏/隐私/高风险优化（Store-safe 始终保护）",
+    "default": "统一配置：Win11 专业版深度优化（全关 Defender + 开源精选 + Store/Vanguard/Tailscale 强保护）",
 }

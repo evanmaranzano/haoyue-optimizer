@@ -5,16 +5,16 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from haoyue_optimizer import PRESETS, VERSION
+from haoyue_optimizer import DEFAULT_PRESET, PRESETS
 from haoyue_optimizer.core.admin import is_admin
-from haoyue_optimizer.core.backup import backup_root, latest_backup, read_backup
+from haoyue_optimizer.core.backup import backup_root, read_backup
 from haoyue_optimizer.core.executor import apply_plan, rollback_backup
-from haoyue_optimizer.core.planner import EXPLICIT_PROFILES, build_plan
+from haoyue_optimizer.core.planner import build_plan, build_store_safe_repair_plan
 from haoyue_optimizer.core.report import export_report
 from haoyue_optimizer.core.validation import PlanValidationError, validate_plan_for_apply
 from haoyue_optimizer.ui.format import BOLD, CYAN, DIM, GREEN, RED, RESET, YELLOW, banner, clear_screen, pause, risk_label, section
 from haoyue_optimizer.ui.scan import summarize_plan_status
-from haoyue_optimizer.ui.selection import ask_preset, parse_selection
+from haoyue_optimizer.ui.selection import parse_selection
 
 
 def run_interactive() -> int:
@@ -34,15 +34,15 @@ def run_interactive() -> int:
         if choice == "1":
             scan_and_supplement()
         elif choice == "2":
-            apply_preset("safe")
+            apply_unified()
         elif choice == "3":
-            apply_preset("aggressive")
-        elif choice == "4":
             custom_select()
-        elif choice == "5":
+        elif choice == "4":
             generate_plan()
-        elif choice == "6":
+        elif choice == "5":
             show_items()
+        elif choice == "6":
+            repair_store_menu()
         elif choice == "7":
             rollback_menu()
         elif choice == "8":
@@ -54,15 +54,15 @@ def run_interactive() -> int:
 
 
 def print_main_menu() -> None:
-    print(section("主菜单 [管理员]"))
+    print(section("主菜单 [管理员 | 单一统一配置]"))
     print(f"    {GREEN}1{RESET}  扫描系统 + 智能补充缺失项")
-    print(f"    {GREEN}2{RESET}  一键应用 safe（安全）方案")
-    print(f"    {YELLOW}3{RESET}  一键应用 aggressive（激进）方案")
-    print(f"    {CYAN}4{RESET}  自定义选择优化项")
-    print(f"    {CYAN}5{RESET}  生成 / 查看 JSON 计划")
-    print(f"    {CYAN}6{RESET}  查看全部优化项")
-    print(f"    {RED}7{RESET}  恢复备份")
-    print(f"    {DIM}8{RESET}  系统体检 doctor")
+    print(f"    {GREEN}2{RESET}  一键应用统一优化方案")
+    print(f"    {CYAN}3{RESET}  自定义勾选优化项")
+    print(f"    {CYAN}4{RESET}  生成 / 查看 JSON 计划")
+    print(f"    {CYAN}5{RESET}  查看全部优化项")
+    print(f"    {YELLOW}6{RESET}  一键修复微软商店受保护服务 (repair-store-safe)")
+    print(f"    {RED}7{RESET}  恢复备份 (rollback)")
+    print(f"    {DIM}8{RESET}  系统体检 (doctor)")
     print(f"    {DIM}0{RESET}  退出")
     print()
 
@@ -93,14 +93,11 @@ def print_items(items: list[dict]) -> None:
 def scan_and_supplement() -> None:
     clear_screen()
     print(banner())
-    preset = ask_preset()
-    if not preset:
-        return
-    plan = build_plan(preset)
+    plan = build_plan(DEFAULT_PRESET)
     summary = summarize_plan_status(plan)
-    print_scan_summary(preset, summary)
+    print_scan_summary(DEFAULT_PRESET, summary)
     if not summary["missing"]:
-        print(f"\n  {GREEN}没有缺失项。{RESET}")
+        print(f"\n  {GREEN}所有优化项均已生效，无需补充。{RESET}")
         return
     confirm = input(f"\n  是否补充缺失项？[{GREEN}y{RESET}/{DIM}N{RESET}]: ").strip().lower()
     if confirm != "y":
@@ -110,14 +107,14 @@ def scan_and_supplement() -> None:
     execute_plan(missing_plan)
 
 
-def apply_preset(preset: str) -> None:
+def apply_unified() -> None:
     clear_screen()
     print(banner())
-    plan = build_plan(preset)
+    plan = build_plan(DEFAULT_PRESET)
     summary = summarize_plan_status(plan)
-    print_scan_summary(preset, summary)
+    print_scan_summary(DEFAULT_PRESET, summary)
     if not plan["items"]:
-        print(f"\n  {GREEN}该预设无优化项。{RESET}")
+        print(f"\n  {GREEN}无优化项。{RESET}")
         return
     execute_plan(plan)
 
@@ -125,11 +122,8 @@ def apply_preset(preset: str) -> None:
 def custom_select() -> None:
     clear_screen()
     print(banner())
-    preset = ask_preset()
-    if not preset:
-        return
-    plan = build_plan(preset, enabled_profiles=EXPLICIT_PROFILES)
-    print(section(f"自定义选择: {preset}"))
+    plan = build_plan(DEFAULT_PRESET)
+    print(section("自定义勾选优化项"))
     print_items(plan["items"])
     raw = input(f"\n  输入编号（如 1,3,5），{GREEN}all{RESET} 全选，{GREEN}safe{RESET} 只选 green: ").strip()
     indices = parse_selection(raw, len(plan["items"]), plan["items"])
@@ -144,28 +138,38 @@ def custom_select() -> None:
 def generate_plan() -> None:
     clear_screen()
     print(banner())
-    preset = ask_preset()
-    if not preset:
-        return
-    out = plan_output_path(preset)
-    plan = build_plan(preset)
+    out = plan_output_path(DEFAULT_PRESET)
+    plan = build_plan(DEFAULT_PRESET)
     text = json.dumps(plan, ensure_ascii=False, indent=2)
     out.write_text(text, encoding="utf-8")
     print(f"\n  {GREEN}计划已保存: {out}{RESET}")
-    print(f"    预设: {preset}")
     print(f"    优化项: {len(plan['items'])}")
 
 
 def show_items() -> None:
     clear_screen()
     print(banner())
-    preset = ask_preset()
-    if not preset:
-        return
-    plan = build_plan(preset)
-    print(f"\n  {BOLD}全部优化项 ({preset} 预设, {len(plan['items'])} 项){RESET}")
+    plan = build_plan(DEFAULT_PRESET)
+    print(f"\n  {BOLD}全部优化项 ({len(plan['items'])} 项){RESET}")
     print_items(plan["items"])
-    print(f"\n  {DIM}green = 安全  |  yellow = 需确认  |  red = 高风险{RESET}")
+
+
+def repair_store_menu() -> None:
+    clear_screen()
+    print(banner())
+    plan, actions = build_store_safe_repair_plan()
+    if not plan["items"]:
+        print(f"\n  {GREEN}所有微软商店与受保护服务状态正常，无需修复。{RESET}")
+        return
+    print(section(f"发现 {len(plan['items'])} 个被禁用的受保护服务"))
+    for item in plan["items"]:
+        print(f"    {YELLOW}• {item['title']}{RESET}")
+    confirm = input(f"\n  输入 {RED}REPAIR{RESET} 确认一键恢复: ").strip()
+    if confirm != "REPAIR":
+        print(f"  {YELLOW}已取消{RESET}")
+        return
+    backup = apply_plan(plan, additional_actions=actions)
+    print(f"\n  {GREEN}修复完成！备份: {backup.get('backup_path', '内存')}{RESET}")
 
 
 def rollback_menu() -> None:
@@ -210,13 +214,6 @@ def execute_plan(plan: dict) -> None:
         return
 
     print_risk_summary(plan, summary)
-
-    if summary["has_high_risk"]:
-        token = input(f"\n  包含 {YELLOW}yellow{RESET} 或 {RED}red{RESET} 风险项，输入 {RED}AGGRESSIVE{RESET} 确认: ").strip()
-        if token != "AGGRESSIVE":
-            print(f"  {YELLOW}已取消{RESET}")
-            return
-
     confirm = input(f"\n  输入 {RED}APPLY{RESET} 确认执行: ").strip()
     if confirm != "APPLY":
         print(f"  {YELLOW}已取消{RESET}")
@@ -250,52 +247,11 @@ def print_risk_summary(plan: dict, summary: dict) -> None:
     print(f"    优化项: {summary['item_count']}")
     print(f"    动作数: {summary['action_count']}")
 
-    risk_counts = summary.get("risk_counts", {})
-    parts = []
-    for r, color in [("green", GREEN), ("yellow", YELLOW), ("red", RED)]:
-        if r in risk_counts:
-            parts.append(f"{color}{r}={risk_counts[r]}{RESET}")
-    if parts:
-        print(f"    风险分布: {' / '.join(parts)}")
-
     if summary["requires_reboot"]:
         print(f"    {YELLOW}需要重启的项: {summary['requires_reboot']}{RESET}")
 
-    high_risk_items = [item for item in plan["items"] if item["risk"] in ("red", "yellow")]
-    if high_risk_items:
-        print(f"\n  {YELLOW}以下项需特别注意:{RESET}")
-        for item in high_risk_items:
-            rc = RED if item["risk"] == "red" else YELLOW
-            print(f"    {rc}[{item['risk']}]{RESET}  {item['title']}")
-            for eff in item.get("side_effects", [])[:2]:
-                print(f"      {DIM}副作用: {eff}{RESET}")
-
-    safe_items = [item for item in plan["items"] if item["risk"] == "green"]
-    if safe_items:
-        print(f"\n  {GREEN}安全项 ({len(safe_items)}):{RESET}")
-        for item in safe_items[:10]:
-            print(f"    {GREEN}✓{RESET} {item['title']}")
-        if len(safe_items) > 10:
-            print(f"    {DIM}... 等 {len(safe_items)} 项{RESET}")
-
-
-def format_apply_summary(summary: dict) -> str:
-    lines = [
-        f"\n  {BOLD}即将应用计划{RESET}",
-        f"  {'─' * 48}",
-        f"    优化项: {summary['item_count']}",
-        f"    动作数: {summary['action_count']}",
-        f"    风险分布: {summary['risk_counts']}",
-    ]
-    if summary["requires_reboot"]:
-        lines.append(f"    {YELLOW}需要重启的项: {summary['requires_reboot']}{RESET}")
-    if summary["side_effects"]:
-        lines.append(f"\n  {BOLD}副作用{RESET}")
-        for eff in summary["side_effects"][:15]:
-            lines.append(f"    {YELLOW}• {eff}{RESET}")
-        if len(summary["side_effects"]) > 15:
-            lines.append(f"    {DIM}... 等 {len(summary['side_effects'])} 条{RESET}")
-    return "\n".join(lines)
+    for item in plan["items"]:
+        print(f"    {risk_label(item['risk'])}  {item['title']}")
 
 
 def print_execution_result(backup: dict, report_path: Path, elapsed: float) -> None:

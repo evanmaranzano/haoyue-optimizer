@@ -1,18 +1,15 @@
-"""Hardware detection and Store-safe compatibility guards.
+"""Hardware detection and Store/Vanguard/Tailscale-safe compatibility guards.
 
-Centralizes hardware-capability queries and the store-safe service
-protection list so that every other module can import them without
-circular dependencies.
+Centralizes hardware-capability queries and the protected service list
+so that every other module can import them without circular dependencies.
 """
 
 from __future__ import annotations
 
 import subprocess
 
-# ── Store-safe protected services ──────────────────────────────
-# These must never be disabled or stopped by the optimizer, regardless
-# of preset.  The underlying guard is enforced in core.service and
-# checked before any service write.
+# ── Protected services (never disable or stop) ─────────────────
+# Enforced in core.service before any service write.
 
 STORE_SAFE_PROTECTED_SERVICES: set[str] = {
     # Microsoft Store core
@@ -41,18 +38,27 @@ STORE_SAFE_PROTECTED_SERVICES: set[str] = {
     "ProfSvc",
     "SENS",
     "EventSystem",
-    # Storage
+    # Storage & Store optional infrastructure
     "StorSvc",
-    # Store-related optional infrastructure
     "AppReadiness",
     "PushToInstall",
-    # Security / reliability (should not be disabled)
+    # Security / firewall / reliability
     "wscsvc",
     "EventLog",
+    "BFE",
+    "MpsSvc",
+    # VPN / Tailscale / Bluetooth audio / Radio / Print-to-PDF / IME / Anti-Cheat
+    "RasMan",
+    "RmSvc",
+    "BthHFSrv",
+    "Spooler",
+    "TabletInputService",
+    "XblAuthManager",
+    "vgc",
+    "vgk",
 }
 
-# Preferred start types for repair operations.  Services that are
-# currently Disabled are restored to these values.
+# Preferred start types for repair operations (auto / manual only).
 STORE_SAFE_DEFAULT_START_TYPES: dict[str, str] = {
     "AppXSvc": "manual",
     "ClipSVC": "manual",
@@ -82,10 +88,17 @@ STORE_SAFE_DEFAULT_START_TYPES: dict[str, str] = {
     "PushToInstall": "manual",
     "wscsvc": "auto",
     "EventLog": "auto",
+    "BFE": "auto",
+    "MpsSvc": "auto",
+    "RasMan": "manual",
+    "RmSvc": "manual",
+    "BthHFSrv": "manual",
+    "Spooler": "auto",
+    "TabletInputService": "manual",
+    "XblAuthManager": "manual",
 }
 
 # Services that may legitimately not exist on the current machine.
-# The optimizer skips them silently instead of reporting an error.
 OPTIONAL_SERVICES_MAY_NOT_EXIST: set[str] = {
     "GeoSvc",
     "BthHFSrv",
@@ -125,13 +138,12 @@ OPTIONAL_SERVICES_MAY_NOT_EXIST: set[str] = {
     "RasAuto",
     "RasMan",
     "PrintNotify",
+    "WSAIFabricSvc",
+    "SysMain",
 }
-
-# ── Hardware detection ─────────────────────────────────────────
 
 
 def get_cpu_vendor() -> str:
-    """Return the CPU vendor string, e.g. 'AuthenticAMD' or 'GenuineIntel'."""
     try:
         result = subprocess.run(
             ["powershell", "-Command", "(Get-CimInstance Win32_Processor).Manufacturer"],
@@ -143,13 +155,6 @@ def get_cpu_vendor() -> str:
 
 
 def get_cpu_topology() -> dict:
-    """Return basic CPU topology info: cores, logical processors, and whether
-    the processor advertises heterogeneous (P-core / E-core) architecture.
-
-    The returned dict has keys: vendor, cores, logical_processors, is_hybrid.
-    is_hybrid is True when logical > cores (Intel hybrid) or the AMD CPPC2
-    heterogeneity hint is present.
-    """
     try:
         result = subprocess.run(
             [
@@ -165,9 +170,6 @@ def get_cpu_topology() -> dict:
         cores = int(parts[0])
         logical = int(parts[1])
         vendor = parts[2]
-        # Intel hybrid: logical > cores (HT + E-cores create this pattern, but we
-        # also need to check for actual hybrid capability which is best-guessed
-        # from the existence of the heterogeneous GUIDs in powercfg)
         is_hybrid = vendor == "GenuineIntel" and _has_intel_hetero_policy()
         return {"vendor": vendor, "cores": cores, "logical_processors": logical, "is_hybrid": is_hybrid}
     except Exception:
@@ -175,19 +177,16 @@ def get_cpu_topology() -> dict:
 
 
 def is_intel_hybrid_cpu() -> bool:
-    """True when running on an Intel CPU with P-core / E-core heterogeneous topology."""
     topo = get_cpu_topology()
     return topo["vendor"] == "GenuineIntel" and topo["is_hybrid"]
 
 
 def is_amd_cpu() -> bool:
-    """True when running on an AMD CPU."""
     vendor = get_cpu_vendor()
     return vendor == "AuthenticAMD" if vendor else False
 
 
 def is_laptop() -> bool:
-    """True for Windows systems classified as Mobile or Slate."""
     try:
         result = subprocess.run(
             ["powershell", "-Command",
@@ -206,7 +205,6 @@ def is_laptop() -> bool:
 
 
 def _has_intel_hetero_policy() -> bool:
-    """Check whether the Intel heterogeneous policy GUID exists in powercfg."""
     try:
         result = subprocess.run(
             ["powercfg", "/query", "SCHEME_CURRENT",
@@ -221,7 +219,6 @@ def _has_intel_hetero_policy() -> bool:
 
 
 def is_service_disabled(start_type: str | int | None) -> bool:
-    """Return True when the start_type effectively means 'disabled'."""
     if start_type is None:
         return False
     s = str(start_type).lower().strip()

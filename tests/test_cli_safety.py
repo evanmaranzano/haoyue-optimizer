@@ -9,20 +9,21 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import haoyue_optimizer.main as main_module
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
 class CliSafetyTests(unittest.TestCase):
-    def write_plan(self, tmp: str, preset: str = "safe", risk: str = "green") -> Path:
+    def write_plan(self, tmp: str, preset: str = "default", risk: str = "green") -> Path:
         path = Path(tmp) / "plan.json"
         payload = {
             "version": "2.0.0",
-            "tool_version": "2.0.0-alpha.1",
+            "tool_version": "4.0.0",
             "preset": preset,
             "items": [
                 {
                     "id": "disable_gamedvr",
-                    "title": "禁用 Game DVR / Xbox 录制",
+                    "title": "禁用 Game DVR 后台录屏并保留 Game Mode",
                     "preset": preset,
                     "risk": risk,
                     "requires_admin": False,
@@ -58,9 +59,9 @@ class CliSafetyTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("已取消", result.stderr + result.stdout)
 
-    def test_aggressive_plan_accepted_with_yes(self):
+    def test_default_plan_accepted_with_yes(self):
         with TemporaryDirectory() as tmp:
-            plan = self.write_plan(tmp, preset="aggressive", risk="red")
+            plan = self.write_plan(tmp, preset="default", risk="yellow")
             result = subprocess.run(
                 [sys.executable, "-m", "haoyue_optimizer.main", "apply", "--plan", str(plan), "--yes"],
                 capture_output=True,
@@ -101,22 +102,13 @@ class CliSafetyTests(unittest.TestCase):
         validate.assert_called_once_with(plan)
         apply.assert_called_once_with(plan, additional_actions=actions)
 
-    def test_plan_command_passes_explicit_profiles_to_planner(self):
-        plan = {"version": "2.0.0", "preset": "aggressive", "items": []}
+    def test_plan_command_uses_single_default_preset(self):
+        plan = {"version": "2.0.0", "preset": "default", "items": []}
         with patch.object(main_module, "build_plan", return_value=plan) as build:
-            try:
-                result = main_module.main([
-                    "plan",
-                    "--preset",
-                    "aggressive",
-                    "--profile",
-                    "no_printer",
-                ])
-            except SystemExit as exc:
-                self.fail(f"--profile was rejected by argparse: {exc}")
+            result = main_module.main(["plan"])
 
         self.assertEqual(result, 0)
-        build.assert_called_once_with("aggressive", enabled_profiles={"no_printer"})
+        build.assert_called_once_with("default")
 
     def test_rollback_requires_admin_before_reading_backup(self):
         with (
