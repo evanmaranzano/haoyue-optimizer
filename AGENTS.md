@@ -7,16 +7,17 @@
 ## 关键命令
 
 ```powershell
+# 以下命令均在仓库根目录执行
+
 # 测试
-python -m unittest discover -s F:/haoyue-optimizer/tests -t F:/haoyue-optimizer -v
+python -m unittest discover -s tests -t . -v
 
 # 只读运行
-$env:PYTHONPATH='F:/haoyue-optimizer'
 python -m haoyue_optimizer.main doctor
-python -m haoyue_optimizer.main plan --preset safe --out safe-plan.json
+python -m haoyue_optimizer.main plan --out plan.json
 
-# 打包
-C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓月定制优化工具-v4.spec --distpath F:/haoyue-optimizer/dist --workpath F:/haoyue-optimizer/build
+# 打包（spec 用 SPECPATH 定位，可在任意目录构建）
+pyinstaller 皓月定制优化工具-v4.spec --distpath dist --workpath build
 ```
 
 ## 安全边界
