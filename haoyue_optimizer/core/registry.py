@@ -18,12 +18,38 @@ if winreg is not None:
     _VALUE_TYPES = {
         "dword": winreg.REG_DWORD,
         "sz": winreg.REG_SZ,
+        "expand_sz": winreg.REG_EXPAND_SZ,
+        "multi_sz": winreg.REG_MULTI_SZ,
+        "qword": winreg.REG_QWORD,
         "binary": winreg.REG_BINARY,
     }
+    _REG_BINARY = winreg.REG_BINARY
 else:
     _ROOTS = {}
     _W64 = 0
-    _VALUE_TYPES = {}
+    _VALUE_TYPES = {
+        "dword": 4,
+        "sz": 1,
+        "expand_sz": 2,
+        "multi_sz": 7,
+        "qword": 11,
+        "binary": 3,
+    }
+    _REG_BINARY = 3
+
+
+def _decode_value(value: Any, kind: int) -> Any:
+    if kind == _REG_BINARY and isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    return value
+
+
+def _encode_binary(value: Any) -> Any:
+    if isinstance(value, str):
+        return bytes.fromhex(value)
+    if isinstance(value, bytearray):
+        return bytes(value)
+    return value
 
 
 class FakeRegistryBackend:
@@ -48,13 +74,15 @@ class WindowsRegistryBackend:
         try:
             with winreg.OpenKey(_ROOTS[root], path, 0, winreg.KEY_READ | _W64) as key:
                 value, kind = winreg.QueryValueEx(key, name)
-                return {"value": value, "value_type": _kind_to_name(kind)}
+                return {"value": _decode_value(value, kind), "value_type": _kind_to_name(kind)}
         except (FileNotFoundError, OSError):
             return None
 
     def write(self, root: str, path: str, name: str, value: Any, value_type: str) -> None:
         if winreg is None:
             raise RuntimeError("WindowsRegistryBackend requires Windows (winreg)")
+        if value_type == "binary":
+            value = _encode_binary(value)
         with winreg.CreateKeyEx(_ROOTS[root], path, 0, winreg.KEY_WRITE | _W64) as key:
             winreg.SetValueEx(key, name, 0, _VALUE_TYPES[value_type], value)
 

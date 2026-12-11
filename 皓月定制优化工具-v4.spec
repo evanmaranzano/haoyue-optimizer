@@ -4,18 +4,21 @@ from PyInstaller.utils.hooks import collect_submodules
 
 hiddenimports = collect_submodules('haoyue_optimizer')
 
-# Read version from package
+# Repository root is the directory that contains this spec file.
 import importlib.util, os
-_spec = importlib.util.spec_from_file_location('_init', os.path.join(r'F:\haoyue-optimizer', 'haoyue_optimizer', '__init__.py'))
+ROOT = os.path.abspath(SPECPATH)
+
+# Read version from package
+_spec = importlib.util.spec_from_file_location('_init', os.path.join(ROOT, 'haoyue_optimizer', '__init__.py'))
 _mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
 _version = getattr(_mod, 'VERSION', 'dev')
 
 a = Analysis(
-    ['F:\\haoyue-optimizer\\haoyue_optimizer\\main.py'],
-    pathex=['F:\\haoyue-optimizer'],
+    [os.path.join(ROOT, 'haoyue_optimizer', 'main.py')],
+    pathex=[ROOT],
     binaries=[],
-    datas=[('F:\\haoyue-optimizer\\haoyue_optimizer\\data', 'haoyue_optimizer\\data')],
+    datas=[(os.path.join(ROOT, 'haoyue_optimizer', 'data'), 'haoyue_optimizer\\data')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

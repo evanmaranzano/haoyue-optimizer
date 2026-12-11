@@ -21,12 +21,12 @@ def get_optimizations() -> list[Optimization]:
     pkg_array = ",".join(f"'{name}'" for name in SAFE_BLOAT_PACKAGES)
     apply_ps = (
         f"@({pkg_array}) | ForEach-Object {{ "
-        "Get-AppxPackage -Name $_ -ErrorAction SilentlyContinue | "
-        "Remove-AppxPackage -ErrorAction SilentlyContinue }"
+        "Get-AppxPackage -Name $_ -AllUsers -ErrorAction SilentlyContinue | "
+        "Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue }"
     )
     verify_ps = (
         f"$left = @(@({pkg_array}) | ForEach-Object {{ "
-        "Get-AppxPackage -Name $_ -ErrorAction SilentlyContinue }}); "
+        "Get-AppxPackage -Name $_ -AllUsers -ErrorAction SilentlyContinue }}); "
         "if ($left.Count -eq 0) { exit 0 } else { exit 1 }"
     )
     return [
@@ -41,7 +41,10 @@ def get_optimizations() -> list[Optimization]:
                 "融合 Win11Debloat 安全白名单：仅卸载新闻、天气、纸牌、Clipchamp、反馈中心、入门、快速助手等纯冗余包",
                 "绝不触碰 Microsoft Store、VCLibs、UI.Xaml、DesktopAppInstaller、Winget 与 Xbox 组件",
             ],
-            side_effects=["卸载的预装 UWP 应用不会随注册表回滚自动重装，如需找回可在微软商店重新下载"],
+            side_effects=[
+                "卸载的预装 UWP 应用不会随注册表回滚自动重装，如需找回可在微软商店重新下载",
+                "系统级卸载，所有用户不可见",
+            ],
             requires_admin=True,
             actions=[
                 SubprocessAction(

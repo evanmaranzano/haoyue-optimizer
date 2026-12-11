@@ -101,13 +101,18 @@ def build_plan(
                 power_backend,
                 subprocess_backend,
             )
+            current = action.current(backend)
+            if action.action_type in {"service_start_type", "scheduled_task_enabled"} and not current.get("exists"):
+                continue
             actions.append({
                 "action_id": action.action_id,
                 "type": action.action_type,
                 "target": action.target,
-                "current": action.current(backend),
+                "current": current,
                 "desired": action.desired(),
             })
+        if not actions:
+            continue
         items.append({
             "id": optimization.id,
             "title": optimization.title,

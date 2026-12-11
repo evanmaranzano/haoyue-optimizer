@@ -13,6 +13,7 @@ dist/
 .codegraph/
 
 # Runtime outputs
+Win11-Optimize-Backups/
 *-plan.json
 safe-plan*.json
 gaming-plan*.json

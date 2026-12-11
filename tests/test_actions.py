@@ -51,15 +51,7 @@ class RegistryActionTests(unittest.TestCase):
         self.assertEqual(restored["value"], 1)
         self.assertEqual(restored["value_type"], "dword")
 
-    def test_ntfs_disabled_encodings_are_equivalent_without_rewrite(self):
-        backend = FakeRegistryBackend()
-        backend.write(
-            "HKLM",
-            r"SYSTEM\CurrentControlSet\Control\FileSystem",
-            "NtfsDisableLastAccessUpdate",
-            0x80000002,
-            "dword",
-        )
+    def test_ntfs_last_access_requires_explicit_disabled_encoding(self):
         action = next(
             action
             for item in get_optimizations()
@@ -67,11 +59,20 @@ class RegistryActionTests(unittest.TestCase):
             for action in item.actions
         )
 
-        action.apply(backend)
-        current = action.current(backend)
+        system_managed = FakeRegistryBackend()
+        system_managed.write(
+            "HKLM",
+            r"SYSTEM\CurrentControlSet\Control\FileSystem",
+            "NtfsDisableLastAccessUpdate",
+            0x80000002,
+            "dword",
+        )
+        self.assertEqual(action.verify(system_managed)["status"], "failed")
 
-        self.assertEqual(current["value"], 0x80000002)
-        self.assertEqual(action.verify(backend)["status"], "passed")
+        action.apply(system_managed)
+        current = action.current(system_managed)
+        self.assertEqual(current["value"], 0x80000003)
+        self.assertEqual(action.verify(system_managed)["status"], "passed")
         self.assertEqual(
             classify_action({
                 "type": action.action_type,
@@ -80,6 +81,16 @@ class RegistryActionTests(unittest.TestCase):
             }),
             "applied",
         )
+
+        disabled = FakeRegistryBackend()
+        disabled.write(
+            "HKLM",
+            r"SYSTEM\CurrentControlSet\Control\FileSystem",
+            "NtfsDisableLastAccessUpdate",
+            0x80000003,
+            "dword",
+        )
+        self.assertEqual(action.verify(disabled)["status"], "passed")
 
 
 class ServiceActionTests(unittest.TestCase):

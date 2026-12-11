@@ -2,7 +2,7 @@
 
 ## 项目定位
 
-皓月定制优化工具 v2：Windows 系统/游戏/隐私优化 CLI，从旧版单文件迁移为模块化结构。
+皓月定制优化工具 v4.0.1：Windows 系统/游戏/隐私优化 CLI，从旧版单文件迁移为模块化结构。
 
 ## 关键命令
 
@@ -16,7 +16,7 @@ python -m haoyue_optimizer.main doctor
 python -m haoyue_optimizer.main plan --preset safe --out safe-plan.json
 
 # 打包
-C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓月定制优化工具-v2.spec --distpath F:/haoyue-optimizer/dist --workpath F:/haoyue-optimizer/build
+C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓月定制优化工具-v4.spec --distpath F:/haoyue-optimizer/dist --workpath F:/haoyue-optimizer/build
 ```
 
 ## 安全边界

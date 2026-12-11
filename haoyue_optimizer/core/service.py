@@ -10,6 +10,13 @@ from haoyue_optimizer.core.compat import (
     is_service_disabled,
 )
 
+_START_TYPE_TO_SC = {
+    "boot": "boot",
+    "system": "system",
+    "auto": "auto",
+    "manual": "demand",
+    "disabled": "disabled",
+}
 _START_TO_REG = {"boot": 0, "system": 1, "auto": 2, "manual": 3, "disabled": 4}
 _REG_TO_START = {value: key for key, value in _START_TO_REG.items()}
 _STORE_SAFE_PROTECTED_SERVICE_KEYS = {name.casefold() for name in STORE_SAFE_PROTECTED_SERVICES}
@@ -59,12 +66,12 @@ class WindowsServiceBackend:
         return {"exists": True, "start_type": _REG_TO_START.get(start["value"], "unknown"), "running": running}
 
     def set_start_type(self, name: str, start_type: str) -> None:
-        mode = {"auto": "auto", "manual": "demand", "disabled": "disabled"}[start_type]
+        mode = _START_TYPE_TO_SC[start_type]
         try:
             subprocess.run(["sc", "config", name, "start=", mode], check=True, capture_output=True)
         except subprocess.CalledProcessError:
             import winreg
-            reg_val = {"auto": 2, "manual": 3, "disabled": 4}[start_type]
+            reg_val = _START_TO_REG[start_type]
             _W64 = getattr(winreg, "KEY_WOW64_64KEY", 0)
             try:
                 with winreg.CreateKeyEx(

@@ -5,6 +5,21 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+_POWER_VALUE_PATTERNS = {
+    "ac": r"(?:当前交流[^\n:：]*|Current\s+AC\s+Power\s+Setting\s+Index)\s*[:：]\s*(0x[0-9a-fA-F]+)",
+    "dc": r"(?:当前直流[^\n:：]*|Current\s+DC\s+Power\s+Setting\s+Index)\s*[:：]\s*(0x[0-9a-fA-F]+)",
+}
+
+
+def parse_power_values(text: str) -> dict[str, int]:
+    """Parse powercfg /query output (Chinese or English) into AC/DC values."""
+    result = {"ac": 0, "dc": 0}
+    for key, pattern in _POWER_VALUE_PATTERNS.items():
+        match = re.search(pattern, text, re.IGNORECASE)
+        if match:
+            result[key] = int(match.group(1), 16)
+    return result
+
 
 class FakePowerBackend:
     def __init__(self, active_scheme: str = "SCHEME_CURRENT"):
@@ -47,10 +62,7 @@ class WindowsPowerBackend:
                 continue
         if text is None:
             text = result.stdout.decode("gbk", errors="replace")
-        matches = re.findall(r"当前(?:交流|直流).*?:\s*(0x[0-9a-fA-F]+)", text)
-        if len(matches) >= 2:
-            return {"ac": int(matches[0], 16), "dc": int(matches[1], 16)}
-        return {"ac": 0, "dc": 0}
+        return parse_power_values(text)
 
     def set_value(self, scheme: str, subgroup: str, setting: str, ac: int, dc: int) -> None:
         subprocess.run(["powercfg", "/setacvalueindex", scheme, subgroup, setting, str(ac)], check=True, capture_output=True)

@@ -97,37 +97,49 @@ def rollback_backup(
     task_backend=None,
     power_backend=None,
     subprocess_backend=None,
-) -> None:
+) -> dict[str, Any]:
     registry_backend = registry_backend or WindowsRegistryBackend()
     service_backend = service_backend or WindowsServiceBackend()
     task_backend = task_backend or WindowsScheduledTaskBackend()
     power_backend = power_backend or WindowsPowerBackend()
     actions_by_id = _catalog_actions()
+    attempted = 0
+    errors: list[dict[str, Any]] = []
 
     for item in reversed(backup.get("items", [])):
         for action_backup in reversed(item.get("actions", [])):
-            if action_backup.get("verify", {}).get("status") in {"blocked", "skipped", "unsupported"}:
-                continue
-            action = actions_by_id.get(action_backup.get("action_id"))
-            if action is None:
-                action = _catalog_actions_by_target().get(action_backup["target"])
-            if action is None and action_backup.get("action_type") == "service_start_type":
-                before = action_backup.get("before") or {}
-                action = ServiceStartTypeAction(
-                    action_backup["target"],
-                    before.get("start_type", "manual"),
+            try:
+                if action_backup.get("verify", {}).get("status") in {"blocked", "skipped", "unsupported"}:
+                    continue
+                action = actions_by_id.get(action_backup.get("action_id"))
+                if action is None:
+                    action = _catalog_actions_by_target().get(action_backup["target"])
+                if action is None and action_backup.get("action_type") == "service_start_type":
+                    before = action_backup.get("before") or {}
+                    action = ServiceStartTypeAction(
+                        action_backup["target"],
+                        before.get("start_type", "manual"),
+                    )
+                if action is None:
+                    continue
+                backend = _backend_for(
+                    action.action_type,
+                    registry_backend,
+                    service_backend,
+                    task_backend,
+                    power_backend,
+                    subprocess_backend,
                 )
-            if action is None:
-                continue
-            backend = _backend_for(
-                action.action_type,
-                registry_backend,
-                service_backend,
-                task_backend,
-                power_backend,
-                subprocess_backend,
-            )
-            action.rollback(backend, action_backup["before"])
+                attempted += 1
+                action.rollback(backend, action_backup["before"])
+            except Exception as exc:
+                errors.append({
+                    "action_id": action_backup.get("action_id", "unknown"),
+                    "target": action_backup.get("target", "unknown"),
+                    "error": str(exc),
+                })
+
+    return {"attempted": attempted, "errors": errors}
 
 
 def _catalog_actions() -> dict[str, Any]:

@@ -35,7 +35,6 @@ def get_optimizations() -> list[Optimization]:
                     "NtfsDisableLastAccessUpdate",
                     0x80000003,
                     "dword",
-                    equivalent_values=(0x80000002, 0x80000003),
                 ),
             ],
         ),

@@ -6,12 +6,13 @@ from typing import Any
 
 
 class FakeSubprocessBackend:
-    def __init__(self):
+    def __init__(self, returncode: int = 0):
         self.commands: list[list[str]] = []
+        self.returncode = returncode
 
     def run(self, cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
         self.commands.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, "", "")
+        return subprocess.CompletedProcess(cmd, self.returncode, "", "")
 
 
 @dataclass(frozen=True)
@@ -45,26 +46,32 @@ class SubprocessAction:
         before = self.current(backend)
         try:
             if isinstance(backend, FakeSubprocessBackend):
-                backend.run(self.apply_cmd)
-                rc, out = 0, ""
+                completed = backend.run(self.apply_cmd)
+                rc, out = completed.returncode, ""
             else:
                 r = subprocess.run(self.apply_cmd, capture_output=True, text=True, encoding="gbk", errors="ignore")
                 rc, out = r.returncode, (r.stdout + r.stderr)[:200]
-            return {
+            result = {
                 "action_id": self.action_id,
                 "action_type": self.action_type,
                 "target": self.target,
                 "before": before,
                 "after": {"rc": rc, "output": out},
             }
+            if not self.verify_cmd:
+                result["verify"] = {"status": "passed" if rc == 0 else "failed", "output": out}
+            return result
         except Exception as exc:
-            return {
+            result = {
                 "action_id": self.action_id,
                 "action_type": self.action_type,
                 "target": self.target,
                 "before": before,
                 "after": {"rc": -1, "output": str(exc)},
             }
+            if not self.verify_cmd:
+                result["verify"] = {"status": "failed", "output": str(exc)}
+            return result
 
     def verify(self, backend) -> dict[str, Any]:
         if self.verify_cmd:

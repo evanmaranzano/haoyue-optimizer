@@ -6,7 +6,10 @@ so that every other module can import them without circular dependencies.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
+
+_PS_EXE = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
 
 # ── Protected services (never disable or stop) ─────────────────
 # Enforced in core.service before any service write.
@@ -146,7 +149,7 @@ OPTIONAL_SERVICES_MAY_NOT_EXIST: set[str] = {
 def get_cpu_vendor() -> str:
     try:
         result = subprocess.run(
-            ["powershell", "-Command", "(Get-CimInstance Win32_Processor).Manufacturer"],
+            [_PS_EXE, "-Command", "(Get-CimInstance Win32_Processor).Manufacturer"],
             capture_output=True, text=True, encoding="utf-8", errors="ignore",
         )
         return result.stdout.strip()
@@ -158,7 +161,7 @@ def get_cpu_topology() -> dict:
     try:
         result = subprocess.run(
             [
-                "powershell", "-Command",
+                _PS_EXE, "-Command",
                 "$c=Get-CimInstance Win32_Processor; "
                 "Write-Host \"$($c.NumberOfCores) $($c.NumberOfLogicalProcessors) $($c.Manufacturer)\"",
             ],
@@ -189,7 +192,7 @@ def is_amd_cpu() -> bool:
 def is_laptop() -> bool:
     try:
         result = subprocess.run(
-            ["powershell", "-Command",
+            [_PS_EXE, "-Command",
              "$c=Get-CimInstance Win32_ComputerSystem; "
              "Write-Output \"$($c.PCSystemType) $($c.PCSystemTypeEx)\""],
             capture_output=True, text=True, encoding="utf-8", errors="ignore",

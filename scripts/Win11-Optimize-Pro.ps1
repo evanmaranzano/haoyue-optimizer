@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Win11-Optimize-Pro.ps1 (v5.0 Unified Edition)
+    Win11-Optimize-Pro.ps1 (v4.0.1 Unified Edition)
     Single-profile, Store-Safe, Vanguard-Safe, Dev & Gaming Windows 11 Pro Optimizer.
 
 .DESCRIPTION
@@ -28,6 +28,8 @@
     (or restores Windows defaults if no snapshot exists).
 .PARAMETER BackupFile
     Optional path to a specific JSON snapshot file when using -Restore.
+.PARAMETER KeepDefender
+    Keep Windows Defender / SmartScreen policy entries untouched (skips the [A] policy block).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File .\Win11-Optimize-Pro.ps1 -DryRun
@@ -41,6 +43,7 @@ param(
     [switch]$DryRun,
     [switch]$RepairStore,
     [switch]$Restore,
+    [switch]$KeepDefender,
     [string]$BackupFile = ""
 )
 
@@ -130,25 +133,30 @@ $OS = Get-OSInfo
 # 3. Snapshot Engine & Safe Primitives
 # ==============================================================================
 $Script:Snapshot = [ordered]@{
-    Version   = "5.0.0-Unified"
+    Version   = "4.0.1"
     Timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
     Windows   = "$($OS.Edition) (Build $($OS.Build))"
     Registry  = New-Object System.Collections.ArrayList
     Services  = New-Object System.Collections.ArrayList
     Tasks     = New-Object System.Collections.ArrayList
 }
+$Script:SnapshotPath = $null
 
 function Save-Snapshot {
+    param([switch]$Announce)
     if ($DryRun) {
-        Write-Host "  [DRY-RUN] Snapshot write skipped." -ForegroundColor DarkGray
+        if ($Announce) { Write-Host "  [DRY-RUN] Snapshot write skipped." -ForegroundColor DarkGray }
         return
     }
-    if (-not (Test-Path $BackupDir)) {
-        New-Item -Path $BackupDir -ItemType Directory -Force | Out-Null
+    if ([string]::IsNullOrWhiteSpace($Script:SnapshotPath)) { return }
+    $dir = Split-Path -Parent $Script:SnapshotPath
+    if (-not (Test-Path $dir)) {
+        New-Item -Path $dir -ItemType Directory -Force | Out-Null
     }
-    $outPath = Join-Path $BackupDir ("backup_" + (Get-Date).ToString("yyyyMMdd_HHmmss") + ".json")
-    $Script:Snapshot | ConvertTo-Json -Depth 6 | Set-Content -Path $outPath -Encoding UTF8
-    Write-Host "`n[BACKUP] Snapshot saved: $outPath" -ForegroundColor Cyan
+    $Script:Snapshot | ConvertTo-Json -Depth 6 | Set-Content -Path $Script:SnapshotPath -Encoding UTF8
+    if ($Announce) {
+        Write-Host "`n[BACKUP] Snapshot saved: $Script:SnapshotPath" -ForegroundColor Cyan
+    }
 }
 
 function Get-LatestSnapshotPath {
@@ -179,6 +187,7 @@ function Record-RegBefore {
     [void]$Script:Snapshot.Registry.Add([ordered]@{
         Path = $Path; Name = $Name; Existed = $existed; Value = $oldVal; Type = $oldType
     })
+    Save-Snapshot
 }
 
 function Set-Reg {
@@ -258,6 +267,7 @@ function Set-SvcSafe {
     [void]$Script:Snapshot.Services.Add([ordered]@{
         Name = $Name; StartType = $beforeStart; WasRunning = $wasRunning
     })
+    Save-Snapshot
     try {
         if ($StopIt -and $wasRunning) { Stop-Service -Name $Name -Force -ErrorAction SilentlyContinue }
         Set-Service -Name $Name -StartupType $TargetStartup -ErrorAction Stop
@@ -286,6 +296,7 @@ function Set-TaskSafe {
     [void]$Script:Snapshot.Tasks.Add([ordered]@{
         TaskPath = $TaskPath; TaskName = $TaskName; WasEnabled = $wasEnabled
     })
+    Save-Snapshot
     try {
         if ($Enable) {
             Enable-ScheduledTask -TaskPath $TaskPath -TaskName $TaskName | Out-Null
@@ -304,18 +315,18 @@ function Set-TaskSafe {
 # ==============================================================================
 $UnifiedPolicies = @(
     # --- [A] Defender & SmartScreen Full Policy Disable (Tamper Protection must be OFF) ---
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications';         Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Systray';       Name = 'HideSystray';                  Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System';                                 Name = 'EnableSmartScreen';            Value = 0 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableRealtimeMonitoring';    Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableBehaviorMonitoring';    Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableIOAVProtection';        Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet';                        Name = 'SpynetReporting';              Value = 0 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet';                        Name = 'SubmitSamplesConsent';         Value = 2 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting';                     Name = 'DisableGenericRePorts';        Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting';                     Name = 'DisableEnhancedNotifications'; Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration';              Name = 'Notification_Suppress';        Value = 1 }
-    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Scan';                          Name = 'LowCpuPriority';               Value = 1 }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Notifications'; Name = 'DisableNotifications';         Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender Security Center\Systray';       Name = 'HideSystray';                  Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\System';                                 Name = 'EnableSmartScreen';            Value = 0; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableRealtimeMonitoring';    Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableBehaviorMonitoring';    Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection';          Name = 'DisableIOAVProtection';        Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet';                        Name = 'SpynetReporting';              Value = 0; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Spynet';                        Name = 'SubmitSamplesConsent';         Value = 2; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting';                     Name = 'DisableGenericRePorts';        Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Reporting';                     Name = 'DisableEnhancedNotifications'; Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\UX Configuration';              Name = 'Notification_Suppress';        Value = 1; Defender = $true }
+    @{ Path = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Scan';                          Name = 'LowCpuPriority';               Value = 1; Defender = $true }
 
     # --- [B] Windows Search Cleanup (No Bing, No Web Search, No Highlights, No Cortana) ---
     @{ Path = 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer';             Name = 'DisableSearchBoxSuggestions'; Value = 1 }
@@ -464,7 +475,7 @@ $SafeBloatApps = @(
 # ==============================================================================
 if ($RepairStore) {
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " Win11-Optimize-Pro v5.0 - REPAIR MICROSOFT STORE"         -ForegroundColor Cyan
+    Write-Host " Win11-Optimize-Pro v4.0.1 - REPAIR MICROSOFT STORE"       -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     $repaired = 0
@@ -475,7 +486,12 @@ if ($RepairStore) {
             Write-Host "  [FIX SVC] $($kv.Key) : Disabled -> $($kv.Value)" -ForegroundColor Yellow
             if (-not $DryRun) {
                 try {
-                    Set-Service -Name $kv.Key -StartupType $kv.Value -ErrorAction Stop
+                    if ($kv.Value -in @("Boot", "System")) {
+                        & sc.exe config $kv.Key start= $kv.Value.ToLower() | Out-Null
+                        if ($LASTEXITCODE -ne 0) { throw "sc.exe config failed for $($kv.Key) (exit $LASTEXITCODE)" }
+                    } else {
+                        Set-Service -Name $kv.Key -StartupType $kv.Value -ErrorAction Stop
+                    }
                     if ($kv.Value -eq "Automatic") { Start-Service -Name $kv.Key -ErrorAction SilentlyContinue }
                     $repaired++
                 } catch {
@@ -487,7 +503,11 @@ if ($RepairStore) {
 
     $doPath = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DeliveryOptimization'
     if (Test-Path $doPath) {
-        $doVal = (Get-ItemProperty -Path $doPath -Name 'DODownloadMode' -ErrorAction SilentlyContinue).DODownloadMode
+        $doKey = Get-Item -Path $doPath -ErrorAction SilentlyContinue
+        $doVal = $null
+        if ($null -ne $doKey -and ($doKey.GetValueNames() -contains 'DODownloadMode')) {
+            $doVal = $doKey.GetValue('DODownloadMode')
+        }
         if ($null -ne $doVal -and [int]$doVal -eq 100) {
             Write-Host "  [FIX REG] DODownloadMode 100 -> 0 (Store-safe HTTP only)" -ForegroundColor Yellow
             Set-Reg -Path $doPath -Name 'DODownloadMode' -Value 0 -Type 'DWord'
@@ -508,7 +528,7 @@ if ($RepairStore) {
 # ==============================================================================
 if ($Restore) {
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " Win11-Optimize-Pro v5.0 - RESTORE / ROLLBACK"             -ForegroundColor Cyan
+    Write-Host " Win11-Optimize-Pro v4.0.1 - RESTORE / ROLLBACK"           -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     $snapPath = Get-LatestSnapshotPath
@@ -516,47 +536,53 @@ if ($Restore) {
         Write-Host "[Step] Restoring exact pre-change state from: $snapPath" -ForegroundColor White
         $snap = Get-Content -Path $snapPath -Raw -Encoding UTF8 | ConvertFrom-Json
 
-        $regs = @($snap.Registry)
-        [array]::Reverse($regs)
-        foreach ($r in $regs) {
-            if ($DryRun) {
-                $act = if ($r.Existed) { "SET $($r.Value)" } else { "DEL" }
-                Write-Host "  [DRY-RUN][RESTORE REG] $($r.Path) -> $($r.Name) : $act" -ForegroundColor DarkGray
-                continue
-            }
-            try {
-                if ($r.Existed) {
-                    if (-not (Test-Path $r.Path)) { New-Item -Path $r.Path -Force | Out-Null }
-                    $t = if ($r.Type) { $r.Type } else { "DWord" }
-                    New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $t -Force | Out-Null
-                    Write-Host "  [RESTORE REG] $($r.Path) -> $($r.Name) = $($r.Value)" -ForegroundColor Cyan
-                } else {
-                    Remove-Reg -Path $r.Path -Name $r.Name
+        if ($null -ne $snap.Registry) {
+            $regs = @($snap.Registry)
+            [array]::Reverse($regs)
+            foreach ($r in $regs) {
+                if ($DryRun) {
+                    $act = if ($r.Existed) { "SET $($r.Value)" } else { "DEL" }
+                    Write-Host "  [DRY-RUN][RESTORE REG] $($r.Path) -> $($r.Name) : $act" -ForegroundColor DarkGray
+                    continue
                 }
-            } catch {
-                Write-Host "  [WARN] Restore reg failed $($r.Path)\$($r.Name): $($_.Exception.Message)" -ForegroundColor Yellow
+                try {
+                    if ($r.Existed) {
+                        if (-not (Test-Path $r.Path)) { New-Item -Path $r.Path -Force | Out-Null }
+                        $t = if ($r.Type) { $r.Type } else { "DWord" }
+                        New-ItemProperty -Path $r.Path -Name $r.Name -Value $r.Value -PropertyType $t -Force | Out-Null
+                        Write-Host "  [RESTORE REG] $($r.Path) -> $($r.Name) = $($r.Value)" -ForegroundColor Cyan
+                    } else {
+                        Remove-Reg -Path $r.Path -Name $r.Name
+                    }
+                } catch {
+                    Write-Host "  [WARN] Restore reg failed $($r.Path)\$($r.Name): $($_.Exception.Message)" -ForegroundColor Yellow
+                }
             }
         }
 
-        foreach ($s in @($snap.Services)) {
-            if ($DryRun) {
-                Write-Host "  [DRY-RUN][RESTORE SVC] $($s.Name) -> $($s.StartType)" -ForegroundColor DarkGray
-                continue
-            }
-            try {
-                if ($s.StartType) {
-                    Set-Service -Name $s.Name -StartupType $s.StartType -ErrorAction Stop
-                    if ($s.WasRunning) { Start-Service -Name $s.Name -ErrorAction SilentlyContinue }
-                    Write-Host "  [RESTORE SVC] $($s.Name) -> $($s.StartType)" -ForegroundColor Cyan
+        if ($null -ne $snap.Services) {
+            foreach ($s in @($snap.Services)) {
+                if ($DryRun) {
+                    Write-Host "  [DRY-RUN][RESTORE SVC] $($s.Name) -> $($s.StartType)" -ForegroundColor DarkGray
+                    continue
                 }
-            } catch {
-                Write-Host "  [WARN] Restore svc failed $($s.Name): $($_.Exception.Message)" -ForegroundColor Yellow
+                try {
+                    if ($s.StartType) {
+                        Set-Service -Name $s.Name -StartupType $s.StartType -ErrorAction Stop
+                        if ($s.WasRunning) { Start-Service -Name $s.Name -ErrorAction SilentlyContinue }
+                        Write-Host "  [RESTORE SVC] $($s.Name) -> $($s.StartType)" -ForegroundColor Cyan
+                    }
+                } catch {
+                    Write-Host "  [WARN] Restore svc failed $($s.Name): $($_.Exception.Message)" -ForegroundColor Yellow
+                }
             }
         }
 
-        foreach ($t in @($snap.Tasks)) {
-            if ($t.WasEnabled) {
-                Set-TaskSafe -TaskPath $t.TaskPath -TaskName $t.TaskName -Enable $true
+        if ($null -ne $snap.Tasks) {
+            foreach ($t in @($snap.Tasks)) {
+                if ($t.WasEnabled) {
+                    Set-TaskSafe -TaskPath $t.TaskPath -TaskName $t.TaskName -Enable $true
+                }
             }
         }
 
@@ -587,9 +613,21 @@ if ($Restore) {
 # 7. Mode C: APPLY UNIFIED PROFILE
 # ==============================================================================
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Win11-Optimize-Pro v5.0 (Unified Profile)"                -ForegroundColor Cyan
+Write-Host " Win11-Optimize-Pro v4.0.1 (Unified Profile)"              -ForegroundColor Cyan
 Write-Host " OS: $($OS.Edition) (Build $($OS.Build)) | DryRun: $DryRun" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
+
+if ($KeepDefender) {
+    Write-Host "[KEEP DEFENDER] Defender / SmartScreen policy entries will be skipped." -ForegroundColor Yellow
+}
+
+if (-not $DryRun) {
+    if (-not (Test-Path $BackupDir)) {
+        New-Item -Path $BackupDir -ItemType Directory -Force | Out-Null
+    }
+    $Script:SnapshotPath = Join-Path $BackupDir ("backup_" + (Get-Date -Format 'yyyyMMdd_HHmmss') + ".json")
+    Save-Snapshot -Announce
+}
 
 if ($OS.IsHome) {
     Write-Host "[WARN] Windows Home detected: Pro-only Group Policy keys (WU, Telemetry=1, Defender) may be ignored." -ForegroundColor Yellow
@@ -612,16 +650,21 @@ try {
 if (-not $DryRun) {
     Write-Host "`n[Step 1] Creating System Restore Point..." -ForegroundColor White
     try {
-        Checkpoint-Computer -Description "Before_Win11_Optimize_Pro_v5" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+        Checkpoint-Computer -Description "Before_Win11_Optimize_Pro_v4.0.1" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
         Write-Host "  [OK] Restore point created." -ForegroundColor Green
     } catch {
         Write-Host "  [WARN] Skipped restore point (System Protection off or 24h cooldown): $($_.Exception.Message)" -ForegroundColor Yellow
     }
 }
 
+try {
 # Apply Registry Policies
 Write-Host "`n[Step 2] Applying Unified Registry Policies (Defender / Search / AI / Telemetry / WU / UI / Gaming)..." -ForegroundColor White
 foreach ($entry in $UnifiedPolicies) {
+    if ($KeepDefender -and $entry.ContainsKey('Defender')) {
+        Write-Host "  [KEEP] Defender policy skipped: $($entry.Name)" -ForegroundColor DarkGray
+        continue
+    }
     $t = if ($entry.ContainsKey('Type')) { $entry.Type } else { "DWord" }
     Set-Reg -Path $entry.Path -Name $entry.Name -Value $entry.Value -Type $t
 }
@@ -641,14 +684,14 @@ foreach ($t in $TasksToDisable) {
 # Safe UWP Bloatware Removal (Store/Xbox/Winget Protected)
 Write-Host "`n[Step 5] Removing Safe UWP Bloatware (Store / Xbox / Winget Protected)..." -ForegroundColor White
 foreach ($pkgName in $SafeBloatApps) {
-    $pkgs = Get-AppxPackage -Name $pkgName -ErrorAction SilentlyContinue
+    $pkgs = Get-AppxPackage -Name $pkgName -AllUsers -ErrorAction SilentlyContinue
     if ($null -eq $pkgs) { continue }
     foreach ($pkg in $pkgs) {
         if ($DryRun) {
             Write-Host "  [DRY-RUN][REMOVE APPX] $($pkg.Name)" -ForegroundColor DarkGray
         } else {
             try {
-                Remove-AppxPackage -Package $pkg.PackageFullName -ErrorAction Stop
+                Remove-AppxPackage -Package $pkg.PackageFullName -AllUsers -ErrorAction Stop
                 Write-Host "  [REMOVED APPX] $($pkg.Name)" -ForegroundColor Green
             } catch {
                 Write-Host "  [WARN] Could not remove $($pkg.Name): $($_.Exception.Message)" -ForegroundColor Yellow
@@ -656,10 +699,11 @@ foreach ($pkgName in $SafeBloatApps) {
         }
     }
 }
+} finally {
+    Save-Snapshot -Announce
+}
 
-Save-Snapshot
-
-Write-Host "`n[DONE] Win11-Optimize-Pro v5.0 completed." -ForegroundColor Cyan
+Write-Host "`n[DONE] Win11-Optimize-Pro v4.0.1 completed." -ForegroundColor Cyan
 Write-Host "  1. REBOOT your PC for all registry/service changes to take effect." -ForegroundColor White
 Write-Host "  2. In Win11 24H2+, if MsMpEng.exe still restarts, install a lightweight AV (e.g. Huorong) to take over." -ForegroundColor White
 Write-Host "  3. To verify Fast Startup is off, test via SHUTDOWN -> POWER ON (not Restart)." -ForegroundColor White

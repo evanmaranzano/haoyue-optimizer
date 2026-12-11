@@ -1,8 +1,24 @@
 from __future__ import annotations
 
+import csv
+import io
 import subprocess
 from dataclasses import dataclass
 from typing import Any
+
+_DISABLED_STATES = {"disabled", "已禁用", "已停用", "停用"}
+
+
+def _decode_output(data: bytes) -> str:
+    """Decode schtasks output: UTF-8 first, then the locale ANSI code page."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return data.decode("mbcs")
+    except (LookupError, UnicodeDecodeError):
+        return data.decode("latin-1", errors="replace")
 
 
 class FakeScheduledTaskBackend:
@@ -25,29 +41,33 @@ class WindowsScheduledTaskBackend:
     def get(self, path: str) -> dict[str, Any] | None:
         try:
             result = subprocess.run(
-                ["schtasks", "/Query", "/TN", path, "/FO", "LIST", "/V"],
+                ["schtasks", "/Query", "/TN", path, "/FO", "CSV", "/NH"],
                 capture_output=True,
-                text=True,
-                encoding="gbk",
-                errors="ignore",
             )
         except FileNotFoundError:
             return None
         if result.returncode != 0:
             return None
-        text = result.stdout.lower()
-        disabled = "disabled" in text or "已禁用" in text
-        return {"exists": True, "enabled": not disabled}
+        text = _decode_output(result.stdout)
+        for row in csv.reader(io.StringIO(text)):
+            if len(row) >= 3:
+                status = row[2].strip().lower()
+                return {"exists": True, "enabled": status not in _DISABLED_STATES}
+        return {"exists": True, "enabled": True}
 
     def set_enabled(self, path: str, enabled: bool) -> None:
         state = "/ENABLE" if enabled else "/DISABLE"
-        subprocess.run(
+        result = subprocess.run(
             ["schtasks", "/Change", "/TN", path, state],
-            check=True,
             capture_output=True,
-            encoding="gbk",
-            errors="ignore",
         )
+        if result.returncode != 0:
+            raise subprocess.CalledProcessError(
+                result.returncode,
+                result.args,
+                output=_decode_output(result.stdout),
+                stderr=_decode_output(result.stderr),
+            )
 
 
 @dataclass(frozen=True)
