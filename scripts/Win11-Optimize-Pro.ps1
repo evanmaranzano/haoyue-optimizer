@@ -153,7 +153,9 @@ function Save-Snapshot {
     if (-not (Test-Path $dir)) {
         New-Item -Path $dir -ItemType Directory -Force | Out-Null
     }
-    $Script:Snapshot | ConvertTo-Json -Depth 6 | Set-Content -Path $Script:SnapshotPath -Encoding UTF8
+    $tmpPath = "$($Script:SnapshotPath).tmp"
+    $Script:Snapshot | ConvertTo-Json -Depth 6 | Set-Content -Path $tmpPath -Encoding UTF8
+    Move-Item -Path $tmpPath -Destination $Script:SnapshotPath -Force
     if ($Announce) {
         Write-Host "`n[BACKUP] Snapshot saved: $Script:SnapshotPath" -ForegroundColor Cyan
     }
@@ -625,7 +627,7 @@ if (-not $DryRun) {
     if (-not (Test-Path $BackupDir)) {
         New-Item -Path $BackupDir -ItemType Directory -Force | Out-Null
     }
-    $Script:SnapshotPath = Join-Path $BackupDir ("backup_" + (Get-Date -Format 'yyyyMMdd_HHmmss') + ".json")
+    $Script:SnapshotPath = Join-Path $BackupDir ("backup_" + (Get-Date -Format 'yyyyMMdd_HHmmssfff') + ".json")
     Save-Snapshot -Announce
 }
 
@@ -634,16 +636,18 @@ if ($OS.IsHome) {
 }
 
 # Pre-check Tamper Protection before Defender disable policies
-Write-Host "`n[Pre-Check] Checking Windows Defender Tamper Protection..." -ForegroundColor White
-try {
-    $mp = Get-MpComputerStatus -ErrorAction Stop
-    if ($mp.IsTamperProtected) {
-        Write-Host "  [ALERT] Tamper Protection is ON! Turn it OFF in Windows Security -> Virus & threat protection -> Manage settings first, or Defender policies will be blocked/reverted." -ForegroundColor Red
-    } else {
-        Write-Host "  [OK] Tamper Protection is OFF." -ForegroundColor Green
+if (-not $KeepDefender) {
+    Write-Host "`n[Pre-Check] Checking Windows Defender Tamper Protection..." -ForegroundColor White
+    try {
+        $mp = Get-MpComputerStatus -ErrorAction Stop
+        if ($mp.IsTamperProtected) {
+            Write-Host "  [ALERT] Tamper Protection is ON! Turn it OFF in Windows Security -> Virus & threat protection -> Manage settings first, or Defender policies will be blocked/reverted." -ForegroundColor Red
+        } else {
+            Write-Host "  [OK] Tamper Protection is OFF." -ForegroundColor Green
+        }
+    } catch {
+        Write-Host "  [INFO] Defender status unavailable (may already be disabled or replaced by 3rd-party AV)." -ForegroundColor DarkGray
     }
-} catch {
-    Write-Host "  [INFO] Defender status unavailable (may already be disabled or replaced by 3rd-party AV)." -ForegroundColor DarkGray
 }
 
 # Create System Restore Point

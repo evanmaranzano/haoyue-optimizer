@@ -52,15 +52,15 @@ class RollbackErrorIsolationTests(unittest.TestCase):
             "items": [{
                 "actions": [
                     {
-                        "action_id": eight_dot_three.action_id,
-                        "target": eight_dot_three.target,
-                        "before": {"exists": True, "value": 0, "value_type": "dword"},
-                        "verify": {"status": "passed"},
-                    },
-                    {
                         "action_id": last_access.action_id,
                         "target": last_access.target,
                         "before": {"exists": True, "value": 0x80000003, "value_type": "dword"},
+                        "verify": {"status": "passed"},
+                    },
+                    {
+                        "action_id": eight_dot_three.action_id,
+                        "target": eight_dot_three.target,
+                        "before": {"exists": True, "value": 0, "value_type": "dword"},
                         "verify": {"status": "passed"},
                     },
                 ]
