@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,22 @@ class ServiceNotModifiable(Exception):
 
 class ServiceCommandError(RuntimeError):
     """Raised when sc start/stop fails or cannot be confirmed as an idempotent no-op."""
+
+
+class ServiceStateParseError(ValueError):
+    """Raised when sc query output has no unambiguous STATE : <code> <label> line."""
+
+
+_STATE_LINE_RE = re.compile(r"^\s*STATE\s*:\s*(\d+)\s+([A-Z_]+)\b", re.IGNORECASE | re.MULTILINE)
+_STATE_CODE_TO_LABEL = {
+    1: "STOPPED",
+    2: "START_PENDING",
+    3: "STOP_PENDING",
+    4: "RUNNING",
+    5: "CONTINUE_PENDING",
+    6: "PAUSE_PENDING",
+    7: "PAUSED",
+}
 
 
 class FakeServiceBackend:
@@ -71,8 +88,13 @@ class WindowsServiceBackend:
             return None
         if start is None:
             return None
-        running = _query_running(name)
-        return {"exists": True, "start_type": _REG_TO_START.get(start["value"], "unknown"), "running": running}
+        state = _query_service_state(name)
+        return {
+            "exists": True,
+            "start_type": _REG_TO_START.get(start["value"], "unknown"),
+            "running": _running_from_state(state),
+            "state": state,
+        }
 
     def set_start_type(self, name: str, start_type: str) -> None:
         mode = _START_TYPE_TO_SC[start_type]
@@ -137,21 +159,68 @@ def _confirm_idempotent(verb: str, name: str, result, expected_state: str) -> No
     raise ServiceCommandError(f"{detail}; service state is {state}, expected {expected_state}")
 
 
+def _parse_service_state(stdout: str) -> str:
+    """Return "running" or "stopped" from the sc query STATE line.
+
+    Only lines shaped like ``STATE : <code> <label>`` are authoritative; other
+    fields (DISPLAY NAME, SERVICE_NAME, ...) are ignored even when they contain
+    state words. Raises ServiceStateParseError when the STATE line is missing,
+    when its numeric code and label disagree, when multiple STATE lines
+    disagree, or when the reported state is neither 4/RUNNING nor 1/STOPPED.
+    """
+    matches = _STATE_LINE_RE.findall(stdout or "")
+    if not matches:
+        raise ServiceStateParseError("sc query output has no STATE line")
+    states: set[str] = set()
+    for code_text, label in matches:
+        code = int(code_text)
+        expected = _STATE_CODE_TO_LABEL.get(code)
+        normalized_label = label.upper()
+        if expected is None:
+            raise ServiceStateParseError(f"unknown STATE code {code} with label {normalized_label}")
+        if normalized_label != expected:
+            raise ServiceStateParseError(
+                f"STATE code {code} conflicts with label {normalized_label} (expected {expected})"
+            )
+        states.add(expected)
+    if len(states) > 1:
+        raise ServiceStateParseError(f"conflicting STATE lines: {', '.join(sorted(states))}")
+    state = states.pop()
+    if state == "RUNNING":
+        return "running"
+    if state == "STOPPED":
+        return "stopped"
+    raise ServiceStateParseError(f"service state {state} is neither running nor stopped")
+
+
 def _query_service_state(name: str) -> str:
     """Return "running", "stopped", or "unknown" when sc query cannot confirm either."""
     result = subprocess.run(["sc", "query", name], capture_output=True, text=True, encoding="utf-8", errors="ignore")
     if result.returncode != 0:
         return "unknown"
-    stdout = result.stdout or ""
-    if "RUNNING" in stdout:
-        return "running"
-    if "STOPPED" in stdout:
-        return "stopped"
-    return "unknown"
+    try:
+        return _parse_service_state(result.stdout or "")
+    except ServiceStateParseError:
+        return "unknown"
 
 
-def _query_running(name: str) -> bool:
-    return _query_service_state(name) == "running"
+def _running_from_state(state: str) -> bool | None:
+    """Map a tri-state service state to the legacy ``running`` snapshot value.
+
+    ``running`` stays a bool for known states (True for running, False for
+    stopped) so old backups and readers keep working; unknown is None, never
+    a guessed False. The authoritative tri-state value is the ``state``
+    field stored alongside it.
+    """
+    if state == "running":
+        return True
+    if state == "stopped":
+        return False
+    return None
+
+
+def _query_running(name: str) -> bool | None:
+    return _running_from_state(_query_service_state(name))
 
 
 @dataclass(frozen=True)
@@ -243,7 +312,23 @@ class ServiceStartTypeAction:
                 "verify": {"status": "blocked", "detail": f"store_safe_protected:{self.name}"},
             }
 
-        # 3. Proceed normally
+        # 3. Unknown before-state → block: writing now would leave a change
+        # that rollback must refuse to guess, because the original running
+        # state cannot be confirmed. Blocking keeps apply and rollback both
+        # write-free; rollback skips blocked actions.
+        state = before.get("state")
+        running = before.get("running")
+        if state == "unknown" or (state is None and running is None):
+            return {
+                "action_id": self.action_id,
+                "action_type": self.action_type,
+                "target": self.target,
+                "before": before,
+                "after": None,
+                "verify": {"status": "blocked", "detail": f"service_state_unknown:{self.name}"},
+            }
+
+        # 4. Proceed normally
         if self.stop:
             backend.stop(self.name)
         backend.set_start_type(self.name, self.start_type)
@@ -263,15 +348,25 @@ class ServiceStartTypeAction:
             return {"status": "skipped", "current": current, "expected": self.desired(),
                     "detail": "service_not_present"}
         passed = current.get("start_type") == self.start_type
-        if self.stop and current.get("running"):
+        if self.stop and current.get("running") is not False:
             passed = False
         return {"status": "passed" if passed else "failed", "current": current, "expected": self.desired()}
 
     def rollback(self, backend, before: dict[str, Any]) -> None:
         if not before.get("exists"):
             return
+        state = before.get("state")
+        running = before.get("running")
+        if state == "unknown" or (state is None and running is None):
+            # The before-state could not be confirmed at apply time, so there
+            # is nothing safe to restore: fail loudly instead of treating the
+            # service as stopped.
+            raise ServiceCommandError(
+                f"{self.name}: cannot roll back because the before state is unknown "
+                f"(running={running!r}); refusing to guess the original state"
+            )
         backend.set_start_type(self.name, before["start_type"])
-        if before.get("running"):
+        if state == "running" or (state is None and running is True):
             backend.start(self.name)
         else:
             backend.stop(self.name)

@@ -105,6 +105,7 @@ def rollback_backup(
     actions_by_id = _catalog_actions()
     attempted = 0
     errors: list[dict[str, Any]] = []
+    legacy = False
 
     for item in reversed(backup.get("items", [])):
         for action_backup in reversed(item.get("actions", [])):
@@ -130,6 +131,8 @@ def rollback_backup(
                     power_backend,
                     subprocess_backend,
                 )
+                if _is_legacy_service_before(action_backup.get("before")):
+                    legacy = True
                 attempted += 1
                 action.rollback(backend, action_backup["before"])
             except Exception as exc:
@@ -139,7 +142,19 @@ def rollback_backup(
                     "error": str(exc),
                 })
 
-    return {"attempted": attempted, "errors": errors}
+    return {"attempted": attempted, "errors": errors, "legacy": legacy}
+
+
+def _is_legacy_service_before(before: Any) -> bool:
+    """True when a service snapshot uses the old bool-only ``running`` field.
+
+    Old backups recorded only ``running: true/false`` and no ``state`` field;
+    their bool is interpreted under the old semantics (query failure was
+    written as False) and the caller is told via the ``legacy`` flag.
+    """
+    if not isinstance(before, dict):
+        return False
+    return "state" not in before and isinstance(before.get("running"), bool)
 
 
 def _catalog_actions() -> dict[str, Any]:

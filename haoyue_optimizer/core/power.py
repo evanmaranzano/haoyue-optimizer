@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from haoyue_optimizer.core.compat import decode_output
+
 _POWER_VALUE_PATTERNS = {
     "ac": r"(?:当前交流[^\n:：]*|Current\s+AC\s+Power\s+Setting\s+Index)\s*[:：]\s*(0x[0-9a-fA-F]+)",
     "dc": r"(?:当前直流[^\n:：]*|Current\s+DC\s+Power\s+Setting\s+Index)\s*[:：]\s*(0x[0-9a-fA-F]+)",
@@ -61,7 +63,7 @@ class WindowsPowerBackend:
             except (UnicodeDecodeError, LookupError):
                 continue
         if text is None:
-            text = result.stdout.decode("gbk", errors="replace")
+            text = decode_output(result.stdout, encoding="gbk")
         return parse_power_values(text)
 
     def set_value(self, scheme: str, subgroup: str, setting: str, ac: int, dc: int) -> None:

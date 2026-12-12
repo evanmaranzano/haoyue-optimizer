@@ -17,14 +17,35 @@ def powershell_exe() -> str:
     return _PS_EXE
 
 
-def decode_output(data: bytes | bytearray | None, errors: str = "replace") -> str:
-    """Decode Windows command output: UTF-8 first, then the locale ANSI code page."""
+def decode_output(
+    data: bytes | bytearray | None,
+    errors: str = "replace",
+    encoding: str | None = None,
+) -> str:
+    """Decode Windows command output.
+
+    When ``encoding`` is given (for example ``"gbk"`` for the fixed OEM code
+    page of a specific command such as powercfg), decode with exactly that
+    encoding and fall back to latin-1 with ``errors`` for undecodable bytes.
+
+    Without ``encoding``, the unknown-output heuristic used by the rest of the
+    codebase applies: UTF-8 first, then the locale ANSI code page (mbcs), then
+    GBK, and finally latin-1. The heuristic is only for outputs whose encoding
+    is not known in advance; known fixed encodings must pass ``encoding=``.
+    """
     if not data:
         return ""
     raw = bytes(data)
-    for encoding in ("utf-8", "mbcs", "gbk"):
+    if encoding is not None:
         try:
-            return raw.decode(encoding)
+            # Strict first: errors="replace" here would mask undecodable
+            # bytes (producing U+FFFD) and never reach the latin-1 fallback.
+            return raw.decode(encoding, errors="strict")
+        except (LookupError, UnicodeDecodeError):
+            return raw.decode("latin-1", errors=errors)
+    for candidate in ("utf-8", "mbcs", "gbk"):
+        try:
+            return raw.decode(candidate)
         except (LookupError, UnicodeDecodeError):
             continue
     return raw.decode("latin-1", errors=errors)

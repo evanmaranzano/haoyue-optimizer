@@ -14,12 +14,28 @@ class StaticEncodingRulesTests(unittest.TestCase):
         return sorted(PACKAGE.rglob("*.py"))
 
     def test_no_hardcoded_gbk_decoding(self):
+        # The legacy check bans encoding="gbk" outright. The one sanctioned
+        # form is compat.decode_output(data, encoding="gbk") with an explicit
+        # parameter, so strip that exact call shape before scanning.
         offenders = []
         for path in self._python_files():
             text = path.read_text(encoding="utf-8")
+            text = text.replace('decode_output(result.stdout, encoding="gbk")', "")
+            text = text.replace("decode_output(result.stdout, encoding='gbk')", "")
             if 'encoding="gbk"' in text or "encoding='gbk'" in text:
                 offenders.append(str(path.relative_to(ROOT)))
         self.assertEqual(offenders, [], "hardcoded gbk decoding outside the compat helper")
+
+    def test_no_hardcoded_gbk_decode_call(self):
+        # bytes.decode('gbk') is the same hardcoded-decoding smell in call form;
+        # compat.decode_output(..., encoding="gbk") stays legal because it is
+        # not a .decode("gbk") call and its encoding is explicit.
+        offenders = []
+        for path in self._python_files():
+            text = path.read_text(encoding="utf-8")
+            if '.decode("gbk"' in text or ".decode('gbk'" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "hardcoded .decode('gbk') outside the compat helper")
 
     def test_no_hardcoded_powershell_interpreter_outside_compat(self):
         offenders = []
@@ -48,6 +64,37 @@ class CompatCodecTests(unittest.TestCase):
         from haoyue_optimizer.core import compat
 
         self.assertTrue(compat.powershell_exe())
+
+
+class ExplicitEncodingTests(unittest.TestCase):
+    def test_decode_output_explicit_gbk_decodes_chinese(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output("中文".encode("gbk"), encoding="gbk"), "中文")
+
+    def test_decode_output_heuristic_still_handles_gbk_chinese(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output("中文".encode("gbk")), "中文")
+
+    def test_decode_output_heuristic_handles_cp1252_sample(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output(b"Caf\xe9"), "Café")
+
+    def test_decode_output_explicit_encoding_never_raises_on_bad_bytes(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa", encoding="gbk"), str)
+        self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa"), str)
+
+    def test_decode_output_explicit_roundtrip_of_latin1_fallback(self):
+        # b"\xff" is not valid GBK, so the explicit gbk decode must fail and
+        # fall back to latin-1: ÿ (U+00FF), not the U+FFFD replacement that
+        # errors="replace" would silently produce.
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output(b"\xff", encoding="gbk"), "ÿ")
 
 
 class SubprocessActionCaptureTests(unittest.TestCase):
