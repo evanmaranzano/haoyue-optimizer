@@ -37,7 +37,35 @@ class PowerShellVersionContractTests(unittest.TestCase):
         self.assertEqual(matches, [VERSION])
 
     def test_no_other_hardcoded_version_literal(self):
-        self.assertEqual(self.text.count(VERSION), 1)
+        self.assertEqual(_hardcoded_version_literals(self.text), [VERSION])
+
+    def test_comment_version_is_not_counted_as_a_literal(self):
+        # The old count-based check fails this synthetic PS1 because the
+        # version also appears in a line comment and a block comment.
+        synthetic = (
+            f'# ToolVersion {VERSION} (see release notes)\n'
+            f'<# Block comment mentioning {VERSION} #>\n'
+            f'$Script:ToolVersion = "{VERSION}"\n'
+        )
+        self.assertNotEqual(synthetic.count(VERSION), 1)
+        self.assertEqual(_hardcoded_version_literals(synthetic), [VERSION])
+
+    def test_repeated_real_literal_still_detected(self):
+        synthetic = (
+            f'$Script:ToolVersion = "{VERSION}"\n'
+            f'$other = "{VERSION}"\n'
+        )
+        self.assertEqual(_hardcoded_version_literals(synthetic), [VERSION, VERSION])
+
+
+def _hardcoded_version_literals(text: str) -> list[str]:
+    """Return quoted VERSION literals in code, ignoring <#> blocks and # comments."""
+    without_blocks = re.sub(r"<#.*?#>", "", text, flags=re.DOTALL)
+    stripped_lines = []
+    for line in without_blocks.splitlines():
+        stripped_lines.append(line.split("#", 1)[0])
+    code = "\n".join(stripped_lines)
+    return [VERSION] * len(re.findall(rf'"{re.escape(VERSION)}"', code))
 
 
 if __name__ == "__main__":
