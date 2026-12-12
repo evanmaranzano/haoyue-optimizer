@@ -88,8 +88,13 @@ class WindowsServiceBackend:
             return None
         if start is None:
             return None
-        running = _query_running(name)
-        return {"exists": True, "start_type": _REG_TO_START.get(start["value"], "unknown"), "running": running}
+        state = _query_service_state(name)
+        return {
+            "exists": True,
+            "start_type": _REG_TO_START.get(start["value"], "unknown"),
+            "running": _running_from_state(state),
+            "state": state,
+        }
 
     def set_start_type(self, name: str, start_type: str) -> None:
         mode = _START_TYPE_TO_SC[start_type]
@@ -199,8 +204,23 @@ def _query_service_state(name: str) -> str:
         return "unknown"
 
 
-def _query_running(name: str) -> bool:
-    return _query_service_state(name) == "running"
+def _running_from_state(state: str) -> bool | None:
+    """Map a tri-state service state to the legacy ``running`` snapshot value.
+
+    ``running`` stays a bool for known states (True for running, False for
+    stopped) so old backups and readers keep working; unknown is None, never
+    a guessed False. The authoritative tri-state value is the ``state``
+    field stored alongside it.
+    """
+    if state == "running":
+        return True
+    if state == "stopped":
+        return False
+    return None
+
+
+def _query_running(name: str) -> bool | None:
+    return _running_from_state(_query_service_state(name))
 
 
 @dataclass(frozen=True)
@@ -312,15 +332,25 @@ class ServiceStartTypeAction:
             return {"status": "skipped", "current": current, "expected": self.desired(),
                     "detail": "service_not_present"}
         passed = current.get("start_type") == self.start_type
-        if self.stop and current.get("running"):
+        if self.stop and current.get("running") is not False:
             passed = False
         return {"status": "passed" if passed else "failed", "current": current, "expected": self.desired()}
 
     def rollback(self, backend, before: dict[str, Any]) -> None:
         if not before.get("exists"):
             return
+        state = before.get("state")
+        running = before.get("running")
+        if state == "unknown" or (state is None and running is None):
+            # The before-state could not be confirmed at apply time, so there
+            # is nothing safe to restore: fail loudly instead of treating the
+            # service as stopped.
+            raise ServiceCommandError(
+                f"{self.name}: cannot roll back because the before state is unknown "
+                f"(running={running!r}); refusing to guess the original state"
+            )
         backend.set_start_type(self.name, before["start_type"])
-        if before.get("running"):
+        if state == "running" or (state is None and running is True):
             backend.start(self.name)
         else:
             backend.stop(self.name)
