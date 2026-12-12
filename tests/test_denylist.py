@@ -60,5 +60,35 @@ class DenylistCoverageTests(unittest.TestCase):
         self.assertEqual(found, set(EXPECTED_TOKENS))
 
 
+OLD_DENYLIST = ("lsass.exe", "mousedataqueuesize", "autorestartshell", "timeoutvalue")
+
+
+class DenylistOldCheckGapTests(unittest.TestCase):
+    def test_old_four_token_check_misses_three_removed_tweaks(self):
+        removed = [
+            RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows\Dwm", "OverlayTestMode", 0, "dword"),
+            SubprocessAction(
+                "subprocess:bcdedit_useplatformtick",
+                "bcdedit useplatformtick yes",
+                ["bcdedit", "/set", "useplatformtick", "yes"],
+            ),
+            SubprocessAction(
+                "subprocess:fsutil_8dot3",
+                "fsutil 8dot3name set 0",
+                ["fsutil", "8dot3name", "set", "0"],
+            ),
+        ]
+
+        def old_check(actions):
+            return [
+                action
+                for action in actions
+                if any(token in str(getattr(action, "target", "")).lower() for token in OLD_DENYLIST)
+            ]
+
+        self.assertEqual(old_check(removed), [])
+        self.assertEqual(len(find_violations(removed)), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,18 @@ class AtomicBackupTests(unittest.TestCase):
             (root / "backup.json.tmp-abc").write_text("{", encoding="utf-8")
             self.assertIsNone(backup_module.latest_backup(root))
 
+    def test_failed_write_preserves_existing_backup(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            existing = root / "existing.json"
+            existing.write_text('{"items": [{"id": "old"}]}', encoding="utf-8")
+            with patch("os.replace", side_effect=OSError("replace failed")):
+                with self.assertRaises(OSError):
+                    backup_module.write_backup({"items": []}, backup_dir=root)
+            self.assertEqual(json.loads(existing.read_text(encoding="utf-8"))["items"], [{"id": "old"}])
+            self.assertEqual(list(root.glob("*.tmp*")), [])
+            self.assertEqual(backup_module.latest_backup(root), existing)
+
 
 if __name__ == "__main__":
     unittest.main()
