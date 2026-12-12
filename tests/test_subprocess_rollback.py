@@ -54,21 +54,21 @@ class SubprocessActionRollbackTests(unittest.TestCase):
             action.rollback(backend, {})
 
     def test_rollback_backup_collects_subprocess_error(self):
-        # rollback_backup resolves actions from the catalog only, so drive it
-        # with the real debloat subprocess action (it defines no rollback_cmd,
-        # so a nonzero fake run must not produce an error). Direct rollback
-        # error raising is pinned above and executor aggregation is covered
-        # by the service rollback tests.
+        # rollback_backup resolves actions from the catalog only, so patch
+        # the catalog with a rollback-capable action and drive a failing
+        # rollback through it: the nonzero exit must surface as exactly one
+        # collected aggregation error.
+        action = self._action()
         backup = {
             "items": [
                 {
-                    "optimization_id": "disable_bloatware_safe",
+                    "optimization_id": "rollback_test",
                     "title": "test",
                     "actions": [
                         {
-                            "action_id": "subprocess:debloat_safe_uwp",
+                            "action_id": action.action_id,
                             "action_type": "subprocess",
-                            "target": "Safe UWP bloatware removal (Store/Xbox/Winget protected)",
+                            "target": action.target,
                             "before": {"status": "pending_command"},
                             "verify": {"status": "passed"},
                         }
@@ -76,13 +76,18 @@ class SubprocessActionRollbackTests(unittest.TestCase):
                 }
             ]
         }
+        backend = FakeSubprocessBackend(returncode=7)
         with patch(
-            "haoyue_optimizer.core.subprocess_action.subprocess.run",
-            _fake_run(3, b"", b"subprocess rollback boom"),
+            "haoyue_optimizer.core.executor._catalog_actions",
+            return_value={action.action_id: action},
         ):
-            result = rollback_backup(backup)
+            result = rollback_backup(backup, subprocess_backend=backend)
+
+        self.assertEqual(backend.commands, [["rollback-cmd"]])
         self.assertEqual(result["attempted"], 1)
-        self.assertEqual(result["errors"], [])
+        self.assertEqual(len(result["errors"]), 1)
+        self.assertEqual(result["errors"][0]["action_id"], action.action_id)
+        self.assertIn("7", result["errors"][0]["error"])
 
 
 if __name__ == "__main__":
