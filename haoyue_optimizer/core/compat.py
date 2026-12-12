@@ -38,7 +38,9 @@ def decode_output(
     raw = bytes(data)
     if encoding is not None:
         try:
-            return raw.decode(encoding, errors=errors)
+            # Strict first: errors="replace" here would mask undecodable
+            # bytes (producing U+FFFD) and never reach the latin-1 fallback.
+            return raw.decode(encoding, errors="strict")
         except (LookupError, UnicodeDecodeError):
             return raw.decode("latin-1", errors=errors)
     for candidate in ("utf-8", "mbcs", "gbk"):

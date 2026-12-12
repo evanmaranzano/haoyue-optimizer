@@ -88,6 +88,14 @@ class ExplicitEncodingTests(unittest.TestCase):
         self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa", encoding="gbk"), str)
         self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa"), str)
 
+    def test_decode_output_explicit_roundtrip_of_latin1_fallback(self):
+        # b"\xff" is not valid GBK, so the explicit gbk decode must fail and
+        # fall back to latin-1: ÿ (U+00FF), not the U+FFFD replacement that
+        # errors="replace" would silently produce.
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output(b"\xff", encoding="gbk"), "ÿ")
+
 
 class SubprocessActionCaptureTests(unittest.TestCase):
     def test_verify_captures_bytes_without_encoding_kwarg(self):
