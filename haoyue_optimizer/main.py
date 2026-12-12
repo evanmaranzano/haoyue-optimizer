@@ -25,7 +25,22 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
+def _configure_piped_stdio() -> None:
+    """Use UTF-8 when stdout/stderr are redirected so captured output never hits GBK encode errors."""
+    for stream in (sys.stdout, sys.stderr):
+        if getattr(stream, "isatty", lambda: True)():
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_piped_stdio()
     if argv is None and len(sys.argv) == 1:
         from haoyue_optimizer.ui.cli import run_interactive
         return run_interactive()

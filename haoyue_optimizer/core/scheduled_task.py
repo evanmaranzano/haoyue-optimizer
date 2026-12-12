@@ -6,19 +6,9 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from haoyue_optimizer.core.compat import decode_output
+
 _DISABLED_STATES = {"disabled", "已禁用", "已停用", "停用"}
-
-
-def _decode_output(data: bytes) -> str:
-    """Decode schtasks output: UTF-8 first, then the locale ANSI code page."""
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        pass
-    try:
-        return data.decode("mbcs")
-    except (LookupError, UnicodeDecodeError):
-        return data.decode("latin-1", errors="replace")
 
 
 class FakeScheduledTaskBackend:
@@ -48,7 +38,7 @@ class WindowsScheduledTaskBackend:
             return None
         if result.returncode != 0:
             return None
-        text = _decode_output(result.stdout)
+        text = decode_output(result.stdout)
         for row in csv.reader(io.StringIO(text)):
             if len(row) >= 3:
                 status = row[2].strip().lower()
@@ -65,8 +55,8 @@ class WindowsScheduledTaskBackend:
             raise subprocess.CalledProcessError(
                 result.returncode,
                 result.args,
-                output=_decode_output(result.stdout),
-                stderr=_decode_output(result.stderr),
+                output=decode_output(result.stdout),
+                stderr=decode_output(result.stderr),
             )
 
 

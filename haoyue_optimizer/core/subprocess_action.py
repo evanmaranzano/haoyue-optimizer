@@ -4,6 +4,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+from haoyue_optimizer.core.compat import decode_output
+
 
 class FakeSubprocessBackend:
     def __init__(self, returncode: int = 0):
@@ -33,8 +35,9 @@ class SubprocessAction:
             return {"status": "pending_command"}
         if self.verify_cmd:
             try:
-                r = subprocess.run(self.verify_cmd, capture_output=True, text=True, encoding="gbk", errors="ignore")
-                return {"status": "applied" if r.returncode == self.verify_expect_rc else "not_applied", "output": r.stdout[:200]}
+                r = subprocess.run(self.verify_cmd, capture_output=True)
+                output = decode_output(r.stdout)
+                return {"status": "applied" if r.returncode == self.verify_expect_rc else "not_applied", "output": output[:200]}
             except Exception:
                 return {"status": "unknown"}
         return {"status": "pending_command"}
@@ -49,8 +52,8 @@ class SubprocessAction:
                 completed = backend.run(self.apply_cmd)
                 rc, out = completed.returncode, ""
             else:
-                r = subprocess.run(self.apply_cmd, capture_output=True, text=True, encoding="gbk", errors="ignore")
-                rc, out = r.returncode, (r.stdout + r.stderr)[:200]
+                r = subprocess.run(self.apply_cmd, capture_output=True)
+                rc, out = r.returncode, (decode_output(r.stdout) + decode_output(r.stderr))[:200]
             result = {
                 "action_id": self.action_id,
                 "action_type": self.action_type,
@@ -78,8 +81,8 @@ class SubprocessAction:
             try:
                 if isinstance(backend, FakeSubprocessBackend):
                     return {"status": "passed"}
-                r = subprocess.run(self.verify_cmd, capture_output=True, text=True, encoding="gbk", errors="ignore")
-                return {"status": "passed" if r.returncode == self.verify_expect_rc else "failed", "output": r.stdout[:200]}
+                r = subprocess.run(self.verify_cmd, capture_output=True)
+                return {"status": "passed" if r.returncode == self.verify_expect_rc else "failed", "output": decode_output(r.stdout)[:200]}
             except Exception as exc:
                 return {"status": "failed", "detail": str(exc)}
         # No verify command — trust apply result
@@ -90,4 +93,4 @@ class SubprocessAction:
             if isinstance(backend, FakeSubprocessBackend):
                 backend.run(self.rollback_cmd)
             else:
-                subprocess.run(self.rollback_cmd, capture_output=True, text=True, encoding="gbk", errors="ignore")
+                subprocess.run(self.rollback_cmd, capture_output=True)

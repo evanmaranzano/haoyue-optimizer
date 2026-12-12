@@ -11,6 +11,24 @@ import subprocess
 
 _PS_EXE = shutil.which("pwsh") or shutil.which("powershell") or "powershell"
 
+
+def powershell_exe() -> str:
+    """Return the preferred PowerShell executable (pwsh 7 when available)."""
+    return _PS_EXE
+
+
+def decode_output(data: bytes | bytearray | None, errors: str = "replace") -> str:
+    """Decode Windows command output: UTF-8 first, then the locale ANSI code page."""
+    if not data:
+        return ""
+    raw = bytes(data)
+    for encoding in ("utf-8", "mbcs", "gbk"):
+        try:
+            return raw.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return raw.decode("latin-1", errors=errors)
+
 # ── Protected services (never disable or stop) ─────────────────
 # Enforced in core.service before any service write.
 
@@ -214,9 +232,8 @@ def _has_intel_hetero_policy() -> bool:
              "54533251-82be-4824-96c1-47b60b740d00",
              "7f2f5cfa-f10c-4823-b5e1-e93ae85f46b5"],
             capture_output=True,
-            text=True, encoding="gbk", errors="ignore",
         )
-        return "0x" in result.stdout.lower()
+        return "0x" in decode_output(result.stdout).lower()
     except Exception:
         return False
 
