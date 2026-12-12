@@ -7,6 +7,7 @@ from typing import Any
 from haoyue_optimizer.core.compat import (
     OPTIONAL_SERVICES_MAY_NOT_EXIST,
     STORE_SAFE_PROTECTED_SERVICES,
+    decode_output,
     is_service_disabled,
 )
 
@@ -23,8 +24,16 @@ _STORE_SAFE_PROTECTED_SERVICE_KEYS = {name.casefold() for name in STORE_SAFE_PRO
 _OPTIONAL_SERVICE_KEYS = {name.casefold() for name in OPTIONAL_SERVICES_MAY_NOT_EXIST}
 
 
+_ERROR_SERVICE_ALREADY_RUNNING = 1056
+_ERROR_SERVICE_NOT_ACTIVE = 1062
+
+
 class ServiceNotModifiable(Exception):
     """Raised when a service cannot be modified (e.g. wscsvc with Tamper Protection)."""
+
+
+class ServiceCommandError(RuntimeError):
+    """Raised when sc start/stop fails or cannot be confirmed as an idempotent no-op."""
 
 
 class FakeServiceBackend:
@@ -85,15 +94,64 @@ class WindowsServiceBackend:
                 raise ServiceNotModifiable(f"{name}: sc config and registry write both denied")
 
     def stop(self, name: str) -> None:
-        subprocess.run(["sc", "stop", name], capture_output=True)
+        result = subprocess.run(["sc", "stop", name], capture_output=True)
+        if result.returncode == 0:
+            return
+        if result.returncode == _ERROR_SERVICE_NOT_ACTIVE:
+            _confirm_idempotent("stop", name, result, expected_state="stopped")
+            return
+        raise ServiceCommandError(_format_sc_failure("stop", name, result))
 
     def start(self, name: str) -> None:
-        subprocess.run(["sc", "start", name], capture_output=True)
+        result = subprocess.run(["sc", "start", name], capture_output=True)
+        if result.returncode == 0:
+            return
+        if result.returncode == _ERROR_SERVICE_ALREADY_RUNNING:
+            _confirm_idempotent("start", name, result, expected_state="running")
+            return
+        raise ServiceCommandError(_format_sc_failure("start", name, result))
+
+
+def _format_sc_failure(verb: str, name: str, result) -> str:
+    """Describe a failed sc command with its decoded stdout/stderr."""
+    parts = [f"sc {verb} {name} exited with {result.returncode}"]
+    stdout = decode_output(result.stdout).strip()
+    stderr = decode_output(result.stderr).strip()
+    if stdout:
+        parts.append(f"stdout: {stdout}")
+    if stderr:
+        parts.append(f"stderr: {stderr}")
+    return "; ".join(parts)
+
+
+def _confirm_idempotent(verb: str, name: str, result, expected_state: str) -> None:
+    """Accept an already-running/already-stopped code only when the real state agrees."""
+    state = _query_service_state(name)
+    if state == expected_state:
+        return
+    detail = _format_sc_failure(verb, name, result)
+    if state == "unknown":
+        raise ServiceCommandError(
+            f"{detail}; service state could not be confirmed, so the result is treated as a failure"
+        )
+    raise ServiceCommandError(f"{detail}; service state is {state}, expected {expected_state}")
+
+
+def _query_service_state(name: str) -> str:
+    """Return "running", "stopped", or "unknown" when sc query cannot confirm either."""
+    result = subprocess.run(["sc", "query", name], capture_output=True, text=True, encoding="utf-8", errors="ignore")
+    if result.returncode != 0:
+        return "unknown"
+    stdout = result.stdout or ""
+    if "RUNNING" in stdout:
+        return "running"
+    if "STOPPED" in stdout:
+        return "stopped"
+    return "unknown"
 
 
 def _query_running(name: str) -> bool:
-    result = subprocess.run(["sc", "query", name], capture_output=True, text=True, encoding="utf-8", errors="ignore")
-    return "RUNNING" in result.stdout
+    return _query_service_state(name) == "running"
 
 
 @dataclass(frozen=True)
