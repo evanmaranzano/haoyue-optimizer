@@ -194,7 +194,16 @@ def rollback_menu() -> None:
         return
     path = backups[int(sel) - 1]
     backup = read_backup(path)
-    rollback_backup(backup)
+    result = rollback_backup(backup)
+    errors = result.get("errors") or []
+    if errors:
+        print(f"\n  {RED}回滚完成但存在 {len(errors)} 个错误:{RESET}")
+        for error in errors:
+            print(
+                f"    {error.get('target', 'unknown')} "
+                f"({error.get('action_id', 'unknown')}): {error.get('error', 'unknown error')}"
+            )
+        return
     print(f"\n  {GREEN}已回滚: {path.name}{RESET}")
 
 

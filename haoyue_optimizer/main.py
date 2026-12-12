@@ -114,7 +114,17 @@ def main(argv: list[str] | None = None) -> int:
             print("未找到备份", file=sys.stderr)
             return 1
         backup = read_backup(path)
-        rollback_backup(backup)
+        result = rollback_backup(backup)
+        errors = result.get("errors") or []
+        if errors:
+            print(f"回滚完成但存在 {len(errors)} 个错误:", file=sys.stderr)
+            for error in errors:
+                print(
+                    f"  {error.get('target', 'unknown')} "
+                    f"({error.get('action_id', 'unknown')}): {error.get('error', 'unknown error')}",
+                    file=sys.stderr,
+                )
+            return 6
         print(f"已回滚: {path}")
         return 0
 
