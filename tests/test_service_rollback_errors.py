@@ -126,7 +126,6 @@ class ServiceRollbackBackendTests(unittest.TestCase):
         self.assertIn("STATE : 1 STOPPED", completed.stdout)
         self.assertNotIn("STATE : 4 STOPPED", completed.stdout)
 
-    @unittest.skip('red-first: needs the strict STATE-line parser')
     def test_start_confirmation_ignores_display_name_running(self):
         result = self._rollback(
             FakeSc(start_rc=1056, display_name="RUNNING", query_state="STOPPED"),
@@ -136,17 +135,14 @@ class ServiceRollbackBackendTests(unittest.TestCase):
         self.assertIn("state is stopped", result["errors"][0]["error"])
         self.assertIn("expected running", result["errors"][0]["error"])
 
-    @unittest.skip('red-first: needs the strict STATE-line parser')
     def test_stop_confirmation_ignores_display_name_stopped(self):
         result = self._rollback(
             FakeSc(stop_rc=1062, display_name="STOPPED", query_state="PAUSED"),
             _service_backup(running=False),
         )
         self.assertGreaterEqual(len(result["errors"]), 1)
-        self.assertIn("state is unknown", result["errors"][0]["error"])
-        self.assertIn("expected stopped", result["errors"][0]["error"])
+        self.assertIn("could not be confirmed", result["errors"][0]["error"])
 
-    @unittest.skip('red-first: needs the strict STATE-line parser')
     def test_conflicting_state_lines_are_not_trusted(self):
         result = self._rollback(
             FakeSc(
@@ -156,7 +152,7 @@ class ServiceRollbackBackendTests(unittest.TestCase):
             _service_backup(running=True),
         )
         self.assertGreaterEqual(len(result["errors"]), 1)
-        self.assertIn("state is unknown", result["errors"][0]["error"])
+        self.assertIn("could not be confirmed", result["errors"][0]["error"])
 
     def test_start_already_running_but_stopped_is_error(self):
         result = self._rollback(

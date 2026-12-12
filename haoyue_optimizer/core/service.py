@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 from dataclasses import dataclass
 from typing import Any
@@ -34,6 +35,22 @@ class ServiceNotModifiable(Exception):
 
 class ServiceCommandError(RuntimeError):
     """Raised when sc start/stop fails or cannot be confirmed as an idempotent no-op."""
+
+
+class ServiceStateParseError(ValueError):
+    """Raised when sc query output has no unambiguous STATE : <code> <label> line."""
+
+
+_STATE_LINE_RE = re.compile(r"^\s*STATE\s*:\s*(\d+)\s+([A-Z_]+)\b", re.IGNORECASE | re.MULTILINE)
+_STATE_CODE_TO_LABEL = {
+    1: "STOPPED",
+    2: "START_PENDING",
+    3: "STOP_PENDING",
+    4: "RUNNING",
+    5: "CONTINUE_PENDING",
+    6: "PAUSE_PENDING",
+    7: "PAUSED",
+}
 
 
 class FakeServiceBackend:
@@ -137,17 +154,49 @@ def _confirm_idempotent(verb: str, name: str, result, expected_state: str) -> No
     raise ServiceCommandError(f"{detail}; service state is {state}, expected {expected_state}")
 
 
+def _parse_service_state(stdout: str) -> str:
+    """Return "running" or "stopped" from the sc query STATE line.
+
+    Only lines shaped like ``STATE : <code> <label>`` are authoritative; other
+    fields (DISPLAY NAME, SERVICE_NAME, ...) are ignored even when they contain
+    state words. Raises ServiceStateParseError when the STATE line is missing,
+    when its numeric code and label disagree, when multiple STATE lines
+    disagree, or when the reported state is neither 4/RUNNING nor 1/STOPPED.
+    """
+    matches = _STATE_LINE_RE.findall(stdout or "")
+    if not matches:
+        raise ServiceStateParseError("sc query output has no STATE line")
+    states: set[str] = set()
+    for code_text, label in matches:
+        code = int(code_text)
+        expected = _STATE_CODE_TO_LABEL.get(code)
+        normalized_label = label.upper()
+        if expected is None:
+            raise ServiceStateParseError(f"unknown STATE code {code} with label {normalized_label}")
+        if normalized_label != expected:
+            raise ServiceStateParseError(
+                f"STATE code {code} conflicts with label {normalized_label} (expected {expected})"
+            )
+        states.add(expected)
+    if len(states) > 1:
+        raise ServiceStateParseError(f"conflicting STATE lines: {', '.join(sorted(states))}")
+    state = states.pop()
+    if state == "RUNNING":
+        return "running"
+    if state == "STOPPED":
+        return "stopped"
+    raise ServiceStateParseError(f"service state {state} is neither running nor stopped")
+
+
 def _query_service_state(name: str) -> str:
     """Return "running", "stopped", or "unknown" when sc query cannot confirm either."""
     result = subprocess.run(["sc", "query", name], capture_output=True, text=True, encoding="utf-8", errors="ignore")
     if result.returncode != 0:
         return "unknown"
-    stdout = result.stdout or ""
-    if "RUNNING" in stdout:
-        return "running"
-    if "STOPPED" in stdout:
-        return "stopped"
-    return "unknown"
+    try:
+        return _parse_service_state(result.stdout or "")
+    except ServiceStateParseError:
+        return "unknown"
 
 
 def _query_running(name: str) -> bool:
