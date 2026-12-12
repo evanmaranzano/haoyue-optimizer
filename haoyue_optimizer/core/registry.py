@@ -8,6 +8,8 @@ except ImportError:  # pragma: no cover - allows running unit tests on Linux/mac
 from dataclasses import dataclass
 from typing import Any
 
+from haoyue_optimizer.core import value_codec
+
 if winreg is not None:
     _ROOTS = {
         "HKLM": winreg.HKEY_LOCAL_MACHINE,
@@ -39,17 +41,11 @@ else:
 
 
 def _decode_value(value: Any, kind: int) -> Any:
-    if kind == _REG_BINARY and isinstance(value, (bytes, bytearray)):
-        return bytes(value).hex()
-    return value
+    return value_codec.encode(value, _kind_to_name(kind))
 
 
 def _encode_binary(value: Any) -> Any:
-    if isinstance(value, str):
-        return bytes.fromhex(value)
-    if isinstance(value, bytearray):
-        return bytes(value)
-    return value
+    return value_codec.decode(value, "binary")
 
 
 class FakeRegistryBackend:

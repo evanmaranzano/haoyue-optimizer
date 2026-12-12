@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from haoyue_optimizer.core import value_codec
+
 
 def backup_root() -> Path:
     return Path.home() / "AppData" / "Local" / "HY_Optimizer" / "backups"
@@ -14,7 +16,7 @@ def backup_root() -> Path:
 
 def _json_default(value: Any) -> Any:
     if isinstance(value, (bytes, bytearray)):
-        return bytes(value).hex()
+        return value_codec.encode_bytes(value)
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
