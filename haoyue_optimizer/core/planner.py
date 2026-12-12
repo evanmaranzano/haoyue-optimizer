@@ -102,7 +102,7 @@ def build_plan(
                 subprocess_backend,
             )
             current = action.current(backend)
-            if action.action_type in {"service_start_type", "scheduled_task_enabled"} and not current.get("exists"):
+            if getattr(action, "requires_existence", False) and not current.get("exists"):
                 continue
             actions.append({
                 "action_id": action.action_id,

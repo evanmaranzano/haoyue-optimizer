@@ -27,6 +27,8 @@ from haoyue_optimizer.core.service import FakeServiceBackend, ServiceNotModifiab
 from haoyue_optimizer.core.subprocess_action import FakeSubprocessBackend
 from haoyue_optimizer.core.validation import validate_plan_for_apply
 from haoyue_optimizer.optimizations.catalog import get_optimizations
+from haoyue_optimizer.optimizations.denylist import find_violations
+from haoyue_optimizer.optimizations.gaming import mmcss_path_violations
 from haoyue_optimizer.ui.scan import classify_action
 
 _FAKE_HW = {"is_intel_hybrid": False, "is_amd": False, "is_laptop": False}
@@ -133,10 +135,11 @@ class UnifiedCatalogRegressionTests(unittest.TestCase):
         action_ids = [action.action_id for item in optimizations for action in item.actions]
         self.assertEqual(len(action_ids), len(set(action_ids)))
 
-    def test_mmcss_uses_correct_windows_nt_path(self):
-        mmcss_item = next(item for item in get_optimizations() if item.id == "optimize_mmcss_gaming")
-        for action in mmcss_item.actions:
-            self.assertIn(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", action.target)
+    def test_mmcss_uses_correct_windows_nt_path_across_catalog(self):
+        actions = [action for item in get_optimizations() for action in item.actions]
+        mmcss_actions = [a for a in actions if r"Multimedia\SystemProfile" in getattr(a, "target", "")]
+        self.assertTrue(mmcss_actions)
+        self.assertEqual(mmcss_path_violations(actions), [])
 
     def test_delivery_optimization_uses_http_only_zero(self):
         do_item = next(item for item in get_optimizations() if item.id == "disable_delivery_optimization")
@@ -144,16 +147,13 @@ class UnifiedCatalogRegressionTests(unittest.TestCase):
 
     def test_no_legacy_bugs_or_protected_service_disables_in_catalog(self):
         protected_lower = {s.casefold() for s in STORE_SAFE_PROTECTED_SERVICES}
+        actions = []
         for item in get_optimizations():
             for action in item.actions:
+                actions.append(action)
                 if action.action_type == "service_start_type":
                     self.assertNotIn(action.name.casefold(), protected_lower, f"Protected service in catalog: {action.name}")
-                if action.action_type == "registry_set":
-                    target_lower = action.target.casefold()
-                    self.assertNotIn("lsass.exe", target_lower)
-                    self.assertNotIn("mousedataqueuesize", target_lower)
-                    self.assertNotIn("autorestartshell", target_lower)
-                    self.assertNotIn("timeoutvalue", target_lower)
+        self.assertEqual(find_violations(actions), [])
 
     def test_apply_and_rollback_unified_plan(self):
         registry = FakeRegistryBackend()

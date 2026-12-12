@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from haoyue_optimizer.core.compat import powershell_exe
 from haoyue_optimizer.core.models import Optimization
 from haoyue_optimizer.core.subprocess_action import SubprocessAction
 
@@ -50,8 +51,8 @@ def get_optimizations() -> list[Optimization]:
                 SubprocessAction(
                     action_id="subprocess:debloat_safe_uwp",
                     target="Safe UWP bloatware removal (Store/Xbox/Winget protected)",
-                    apply_cmd=["powershell", "-NoProfile", "-Command", apply_ps],
-                    verify_cmd=["powershell", "-NoProfile", "-Command", verify_ps],
+                    apply_cmd=[powershell_exe(), "-NoProfile", "-Command", apply_ps],
+                    verify_cmd=[powershell_exe(), "-NoProfile", "-Command", verify_ps],
                 ),
             ],
         ),

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Win11-Optimize-Pro.ps1 (v4.0.1 Unified Edition)
+    Win11-Optimize-Pro.ps1 (Unified Edition)
     Single-profile, Store-Safe, Vanguard-Safe, Dev & Gaming Windows 11 Pro Optimizer.
 
 .DESCRIPTION
@@ -128,12 +128,13 @@ function Get-OSInfo {
 }
 
 $OS = Get-OSInfo
+$Script:ToolVersion = "4.0.1"
 
 # ==============================================================================
 # 3. Snapshot Engine & Safe Primitives
 # ==============================================================================
 $Script:Snapshot = [ordered]@{
-    Version   = "4.0.1"
+    Version   = $Script:ToolVersion
     Timestamp = (Get-Date).ToString("yyyy-MM-ddTHH:mm:ss")
     Windows   = "$($OS.Edition) (Build $($OS.Build))"
     Registry  = New-Object System.Collections.ArrayList
@@ -477,7 +478,7 @@ $SafeBloatApps = @(
 # ==============================================================================
 if ($RepairStore) {
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " Win11-Optimize-Pro v4.0.1 - REPAIR MICROSOFT STORE"       -ForegroundColor Cyan
+    Write-Host " Win11-Optimize-Pro v$($Script:ToolVersion) - REPAIR MICROSOFT STORE"       -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     $repaired = 0
@@ -530,7 +531,7 @@ if ($RepairStore) {
 # ==============================================================================
 if ($Restore) {
     Write-Host "==========================================================" -ForegroundColor Cyan
-    Write-Host " Win11-Optimize-Pro v4.0.1 - RESTORE / ROLLBACK"           -ForegroundColor Cyan
+    Write-Host " Win11-Optimize-Pro v$($Script:ToolVersion) - RESTORE / ROLLBACK"           -ForegroundColor Cyan
     Write-Host "==========================================================" -ForegroundColor Cyan
 
     $snapPath = Get-LatestSnapshotPath
@@ -615,7 +616,7 @@ if ($Restore) {
 # 7. Mode C: APPLY UNIFIED PROFILE
 # ==============================================================================
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " Win11-Optimize-Pro v4.0.1 (Unified Profile)"              -ForegroundColor Cyan
+Write-Host " Win11-Optimize-Pro v$($Script:ToolVersion) (Unified Profile)"              -ForegroundColor Cyan
 Write-Host " OS: $($OS.Edition) (Build $($OS.Build)) | DryRun: $DryRun" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
@@ -654,7 +655,7 @@ if (-not $KeepDefender) {
 if (-not $DryRun) {
     Write-Host "`n[Step 1] Creating System Restore Point..." -ForegroundColor White
     try {
-        Checkpoint-Computer -Description "Before_Win11_Optimize_Pro_v4.0.1" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
+        Checkpoint-Computer -Description "Before_Win11_Optimize_Pro_v$($Script:ToolVersion)" -RestorePointType "MODIFY_SETTINGS" -ErrorAction Stop
         Write-Host "  [OK] Restore point created." -ForegroundColor Green
     } catch {
         Write-Host "  [WARN] Skipped restore point (System Protection off or 24h cooldown): $($_.Exception.Message)" -ForegroundColor Yellow
@@ -707,7 +708,7 @@ foreach ($pkgName in $SafeBloatApps) {
     Save-Snapshot -Announce
 }
 
-Write-Host "`n[DONE] Win11-Optimize-Pro v4.0.1 completed." -ForegroundColor Cyan
+Write-Host "`n[DONE] Win11-Optimize-Pro v$($Script:ToolVersion) completed." -ForegroundColor Cyan
 Write-Host "  1. REBOOT your PC for all registry/service changes to take effect." -ForegroundColor White
 Write-Host "  2. In Win11 24H2+, if MsMpEng.exe still restarts, install a lightweight AV (e.g. Huorong) to take over." -ForegroundColor White
 Write-Host "  3. To verify Fast Startup is off, test via SHUTDOWN -> POWER ON (not Restart)." -ForegroundColor White

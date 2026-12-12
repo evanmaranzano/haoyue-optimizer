@@ -1,0 +1,82 @@
+from __future__ import annotations
+
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGE = ROOT / "haoyue_optimizer"
+
+
+class StaticEncodingRulesTests(unittest.TestCase):
+    def _python_files(self):
+        return sorted(PACKAGE.rglob("*.py"))
+
+    def test_no_hardcoded_gbk_decoding(self):
+        offenders = []
+        for path in self._python_files():
+            text = path.read_text(encoding="utf-8")
+            if 'encoding="gbk"' in text or "encoding='gbk'" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "hardcoded gbk decoding outside the compat helper")
+
+    def test_no_hardcoded_powershell_interpreter_outside_compat(self):
+        offenders = []
+        for path in self._python_files():
+            if path.name == "compat.py":
+                continue
+            text = path.read_text(encoding="utf-8")
+            if '"powershell"' in text or "'powershell'" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "hardcoded powershell interpreter; use compat.powershell_exe()")
+
+
+class CompatCodecTests(unittest.TestCase):
+    def test_decode_output_accepts_utf8_and_gbk_bytes(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output("中文".encode("utf-8")), "中文")
+        self.assertEqual(compat.decode_output("中文".encode("gbk")), "中文")
+
+    def test_decode_output_never_raises_on_bad_bytes(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa"), str)
+
+    def test_powershell_exe_is_available(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertTrue(compat.powershell_exe())
+
+
+class SubprocessActionCaptureTests(unittest.TestCase):
+    def test_verify_captures_bytes_without_encoding_kwarg(self):
+        from haoyue_optimizer.core.subprocess_action import SubprocessAction
+
+        action = SubprocessAction("subprocess:test", "target", ["cmd"], verify_cmd=["cmd"])
+        completed = subprocess.CompletedProcess(["cmd"], 0, b"ok", b"")
+        with patch("haoyue_optimizer.core.subprocess_action.subprocess.run", return_value=completed) as run:
+            result = action.verify(object())
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["output"], "ok")
+        kwargs = run.call_args.kwargs
+        self.assertNotIn("encoding", kwargs)
+        self.assertNotIn("text", kwargs)
+
+    def test_apply_captures_bytes_without_encoding_kwarg(self):
+        from haoyue_optimizer.core.subprocess_action import SubprocessAction
+
+        action = SubprocessAction("subprocess:test", "target", ["cmd"])
+        completed = subprocess.CompletedProcess(["cmd"], 0, b"ok", b"")
+        with patch("haoyue_optimizer.core.subprocess_action.subprocess.run", return_value=completed) as run:
+            result = action.apply(object())
+        self.assertEqual(result["after"]["rc"], 0)
+        self.assertEqual(result["after"]["output"], "ok")
+        kwargs = run.call_args.kwargs
+        self.assertNotIn("encoding", kwargs)
+        self.assertNotIn("text", kwargs)
+
+
+if __name__ == "__main__":
+    unittest.main()
