@@ -66,6 +66,29 @@ class CompatCodecTests(unittest.TestCase):
         self.assertTrue(compat.powershell_exe())
 
 
+class ExplicitEncodingTests(unittest.TestCase):
+    def test_decode_output_explicit_gbk_decodes_chinese(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output("中文".encode("gbk"), encoding="gbk"), "中文")
+
+    def test_decode_output_heuristic_still_handles_gbk_chinese(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output("中文".encode("gbk")), "中文")
+
+    def test_decode_output_heuristic_handles_cp1252_sample(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertEqual(compat.decode_output(b"Caf\xe9"), "Café")
+
+    def test_decode_output_explicit_encoding_never_raises_on_bad_bytes(self):
+        from haoyue_optimizer.core import compat
+
+        self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa", encoding="gbk"), str)
+        self.assertIsInstance(compat.decode_output(b"\xff\xfe\xfa"), str)
+
+
 class SubprocessActionCaptureTests(unittest.TestCase):
     def test_verify_captures_bytes_without_encoding_kwarg(self):
         from haoyue_optimizer.core.subprocess_action import SubprocessAction
