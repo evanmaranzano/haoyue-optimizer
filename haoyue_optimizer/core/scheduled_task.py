@@ -64,6 +64,7 @@ class WindowsScheduledTaskBackend:
 class ScheduledTaskSetEnabledAction:
     path: str
     enabled: bool
+    requires_existence = True
 
     @property
     def action_id(self) -> str:

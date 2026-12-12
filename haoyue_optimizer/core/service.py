@@ -102,6 +102,7 @@ class ServiceStartTypeAction:
     start_type: str
     stop: bool = False
     only_if_disabled: bool = False
+    requires_existence = True
 
     @property
     def action_id(self) -> str:
