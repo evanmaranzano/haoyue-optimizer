@@ -3,6 +3,21 @@ from __future__ import annotations
 from haoyue_optimizer.core.models import Optimization
 from haoyue_optimizer.core.registry import RegistrySetAction
 
+MMCSS_SYSTEM_PROFILE = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile"
+MMCSS_GAMES_PROFILE = MMCSS_SYSTEM_PROFILE + r"\Tasks\Games"
+
+
+def mmcss_path_violations(actions) -> list:
+    """Return registry actions under Multimedia\\SystemProfile that miss the Windows NT root."""
+    violations = []
+    for action in actions:
+        if getattr(action, "action_type", "") != "registry_set":
+            continue
+        path = getattr(action, "path", "")
+        if r"Multimedia\SystemProfile" in path and not path.startswith(MMCSS_SYSTEM_PROFILE):
+            violations.append(action)
+    return violations
+
 
 def get_optimizations() -> list[Optimization]:
     return [
@@ -42,12 +57,12 @@ def get_optimizations() -> list[Optimization]:
             requires_admin=True,
             requires_reboot=True,
             actions=[
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "NetworkThrottlingIndex", 0xFFFFFFFF, "dword"),
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile", "SystemResponsiveness", 10, "dword"),
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games", "GPU Priority", 8, "dword"),
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games", "Priority", 6, "dword"),
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games", "Scheduling Category", "High", "sz"),
-                RegistrySetAction("HKLM", r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks\Games", "SFIO Priority", "High", "sz"),
+                RegistrySetAction("HKLM", MMCSS_SYSTEM_PROFILE, "NetworkThrottlingIndex", 0xFFFFFFFF, "dword"),
+                RegistrySetAction("HKLM", MMCSS_SYSTEM_PROFILE, "SystemResponsiveness", 10, "dword"),
+                RegistrySetAction("HKLM", MMCSS_GAMES_PROFILE, "GPU Priority", 8, "dword"),
+                RegistrySetAction("HKLM", MMCSS_GAMES_PROFILE, "Priority", 6, "dword"),
+                RegistrySetAction("HKLM", MMCSS_GAMES_PROFILE, "Scheduling Category", "High", "sz"),
+                RegistrySetAction("HKLM", MMCSS_GAMES_PROFILE, "SFIO Priority", "High", "sz"),
             ],
         ),
         Optimization(
