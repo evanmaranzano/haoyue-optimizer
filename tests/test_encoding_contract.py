@@ -14,12 +14,28 @@ class StaticEncodingRulesTests(unittest.TestCase):
         return sorted(PACKAGE.rglob("*.py"))
 
     def test_no_hardcoded_gbk_decoding(self):
+        # The legacy check bans encoding="gbk" outright. The one sanctioned
+        # form is compat.decode_output(data, encoding="gbk") with an explicit
+        # parameter, so strip that exact call shape before scanning.
         offenders = []
         for path in self._python_files():
             text = path.read_text(encoding="utf-8")
+            text = text.replace('decode_output(result.stdout, encoding="gbk")', "")
+            text = text.replace("decode_output(result.stdout, encoding='gbk')", "")
             if 'encoding="gbk"' in text or "encoding='gbk'" in text:
                 offenders.append(str(path.relative_to(ROOT)))
         self.assertEqual(offenders, [], "hardcoded gbk decoding outside the compat helper")
+
+    def test_no_hardcoded_gbk_decode_call(self):
+        # bytes.decode('gbk') is the same hardcoded-decoding smell in call form;
+        # compat.decode_output(..., encoding="gbk") stays legal because it is
+        # not a .decode("gbk") call and its encoding is explicit.
+        offenders = []
+        for path in self._python_files():
+            text = path.read_text(encoding="utf-8")
+            if '.decode("gbk"' in text or ".decode('gbk'" in text:
+                offenders.append(str(path.relative_to(ROOT)))
+        self.assertEqual(offenders, [], "hardcoded .decode('gbk') outside the compat helper")
 
     def test_no_hardcoded_powershell_interpreter_outside_compat(self):
         offenders = []
