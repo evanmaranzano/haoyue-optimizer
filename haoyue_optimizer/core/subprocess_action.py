@@ -89,8 +89,23 @@ class SubprocessAction:
         return {"status": "passed"}
 
     def rollback(self, backend: Any, before: dict[str, Any]) -> None:
-        if self.rollback_cmd:
-            if isinstance(backend, FakeSubprocessBackend):
-                backend.run(self.rollback_cmd)
-            else:
-                subprocess.run(self.rollback_cmd, capture_output=True)
+        if not self.rollback_cmd:
+            return
+        if isinstance(backend, FakeSubprocessBackend):
+            completed = backend.run(self.rollback_cmd)
+            returncode, stdout, stderr = completed.returncode, "", ""
+        else:
+            result = subprocess.run(self.rollback_cmd, capture_output=True)
+            returncode = result.returncode
+            stdout = decode_output(result.stdout).strip()
+            stderr = decode_output(result.stderr).strip()
+        if returncode != 0:
+            parts = [
+                f"{self.action_id}: rollback command exited with {returncode}: "
+                f"{' '.join(str(p) for p in self.rollback_cmd)}"
+            ]
+            if stdout:
+                parts.append(f"stdout: {stdout}")
+            if stderr:
+                parts.append(f"stderr: {stderr}")
+            raise RuntimeError("; ".join(parts))
