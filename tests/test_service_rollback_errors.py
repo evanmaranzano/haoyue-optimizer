@@ -15,17 +15,30 @@ from haoyue_optimizer.core import service as service_module
 from haoyue_optimizer.core.executor import rollback_backup
 
 _ACTION_ID = "service:DiagTrack:start_type"
+_STATE_CODES = {"STOPPED": 1, "RUNNING": 4, "PAUSED": 7}
 
 
 class FakeSc:
     """Only answers the sc commands the rollback path issues; anything else is a bug."""
 
-    def __init__(self, *, config_rc=0, start_rc=0, stop_rc=0, query_state="RUNNING", query_rc=0):
+    def __init__(
+        self,
+        *,
+        config_rc=0,
+        start_rc=0,
+        stop_rc=0,
+        query_state="RUNNING",
+        query_rc=0,
+        display_name=None,
+        query_stdout=None,
+    ):
         self.config_rc = config_rc
         self.start_rc = start_rc
         self.stop_rc = stop_rc
         self.query_state = query_state
         self.query_rc = query_rc
+        self.display_name = display_name
+        self.query_stdout = query_stdout
         self.calls: list[list[str]] = []
 
     def __call__(self, args, **kwargs):
@@ -43,9 +56,13 @@ class FakeSc:
         if verb == "query":
             if self.query_rc != 0:
                 return subprocess.CompletedProcess(args, self.query_rc, stdout="", stderr="")
-            return subprocess.CompletedProcess(
-                args, 0, stdout=f"SERVICE_NAME: DiagTrack\nSTATE : 4 {self.query_state}\n", stderr=""
-            )
+            if self.query_stdout is not None:
+                return subprocess.CompletedProcess(args, 0, stdout=self.query_stdout, stderr="")
+            lines = ["SERVICE_NAME: DiagTrack"]
+            if self.display_name is not None:
+                lines.append(f"DISPLAY NAME: {self.display_name}")
+            lines.append(f"STATE : {_STATE_CODES[self.query_state]} {self.query_state}")
+            return subprocess.CompletedProcess(args, 0, stdout="\n".join(lines) + "\n", stderr="")
         raise AssertionError(f"unexpected sc verb: {verb}")
 
 
@@ -103,6 +120,43 @@ class ServiceRollbackBackendTests(unittest.TestCase):
         )
         self.assertEqual(result["attempted"], 1)
         self.assertEqual(result["errors"], [])
+
+    def test_fake_sc_emits_real_state_code_for_stopped(self):
+        completed = FakeSc(query_state="STOPPED")(["sc", "query", "DiagTrack"])
+        self.assertIn("STATE : 1 STOPPED", completed.stdout)
+        self.assertNotIn("STATE : 4 STOPPED", completed.stdout)
+
+    @unittest.skip('red-first: needs the strict STATE-line parser')
+    def test_start_confirmation_ignores_display_name_running(self):
+        result = self._rollback(
+            FakeSc(start_rc=1056, display_name="RUNNING", query_state="STOPPED"),
+            _service_backup(running=True),
+        )
+        self.assertGreaterEqual(len(result["errors"]), 1)
+        self.assertIn("state is stopped", result["errors"][0]["error"])
+        self.assertIn("expected running", result["errors"][0]["error"])
+
+    @unittest.skip('red-first: needs the strict STATE-line parser')
+    def test_stop_confirmation_ignores_display_name_stopped(self):
+        result = self._rollback(
+            FakeSc(stop_rc=1062, display_name="STOPPED", query_state="PAUSED"),
+            _service_backup(running=False),
+        )
+        self.assertGreaterEqual(len(result["errors"]), 1)
+        self.assertIn("state is unknown", result["errors"][0]["error"])
+        self.assertIn("expected stopped", result["errors"][0]["error"])
+
+    @unittest.skip('red-first: needs the strict STATE-line parser')
+    def test_conflicting_state_lines_are_not_trusted(self):
+        result = self._rollback(
+            FakeSc(
+                start_rc=1056,
+                query_stdout="SERVICE_NAME: DiagTrack\nSTATE : 1 STOPPED\nSTATE : 4 RUNNING\n",
+            ),
+            _service_backup(running=True),
+        )
+        self.assertGreaterEqual(len(result["errors"]), 1)
+        self.assertIn("state is unknown", result["errors"][0]["error"])
 
     def test_start_already_running_but_stopped_is_error(self):
         result = self._rollback(
