@@ -312,7 +312,23 @@ class ServiceStartTypeAction:
                 "verify": {"status": "blocked", "detail": f"store_safe_protected:{self.name}"},
             }
 
-        # 3. Proceed normally
+        # 3. Unknown before-state → block: writing now would leave a change
+        # that rollback must refuse to guess, because the original running
+        # state cannot be confirmed. Blocking keeps apply and rollback both
+        # write-free; rollback skips blocked actions.
+        state = before.get("state")
+        running = before.get("running")
+        if state == "unknown" or (state is None and running is None):
+            return {
+                "action_id": self.action_id,
+                "action_type": self.action_type,
+                "target": self.target,
+                "before": before,
+                "after": None,
+                "verify": {"status": "blocked", "detail": f"service_state_unknown:{self.name}"},
+            }
+
+        # 4. Proceed normally
         if self.stop:
             backend.stop(self.name)
         backend.set_start_type(self.name, self.start_type)

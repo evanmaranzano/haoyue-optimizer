@@ -5,12 +5,16 @@ import unittest
 from unittest.mock import patch
 
 from haoyue_optimizer.core import service as service_module
-from haoyue_optimizer.core.executor import rollback_backup
+from haoyue_optimizer.core.executor import apply_plan, rollback_backup
+from haoyue_optimizer.core.power import FakePowerBackend
+from haoyue_optimizer.core.registry import FakeRegistryBackend
+from haoyue_optimizer.core.scheduled_task import FakeScheduledTaskBackend
 from haoyue_optimizer.core.service import (
     FakeServiceBackend,
     ServiceStartTypeAction,
     WindowsServiceBackend,
 )
+from haoyue_optimizer.core.subprocess_action import FakeSubprocessBackend
 
 _ACTION_ID = "service:DiagTrack:start_type"
 
@@ -141,6 +145,143 @@ class ServiceVerifyUnknownStateTests(unittest.TestCase):
 
         action = ServiceStartTypeAction("DiagTrack", "disabled", stop=True)
         self.assertEqual(action.verify(_UnknownBackend())["status"], "failed")
+
+
+class ServiceApplyUnknownStateTests(unittest.TestCase):
+    """An apply must not write when the runtime state cannot be pinned down.
+
+    The plan snapshot was taken while the state was known; the state turns
+    unknown between plan and apply (for example ``sc query`` starts failing).
+    Writing in that case leaves a backup the rollback must refuse to guess.
+    """
+
+    _KNOWN_RUNNING = {"exists": True, "start_type": "auto", "running": True, "state": "running"}
+    _KNOWN_STOPPED = {"exists": True, "start_type": "auto", "running": False, "state": "stopped"}
+    _UNKNOWN_SNAPSHOTS = (
+        {"exists": True, "start_type": "auto", "running": None, "state": "unknown"},
+        # Equivalent snapshot without the explicit tri-state field.
+        {"exists": True, "start_type": "auto", "running": None},
+    )
+
+    def _plan(self, current: dict) -> dict:
+        return {
+            "preset": "default",
+            "items": [
+                {
+                    "id": "disable_telemetry_and_idle_services",
+                    "title": "services",
+                    "actions": [
+                        {
+                            "action_id": _ACTION_ID,
+                            "type": "service_start_type",
+                            "target": "DiagTrack",
+                            "current": current,
+                            "desired": {"exists": True, "start_type": "disabled", "running": False},
+                        }
+                    ],
+                }
+            ],
+        }
+
+    @staticmethod
+    def _backends(service_backend) -> dict:
+        return {
+            "registry_backend": FakeRegistryBackend(),
+            "service_backend": service_backend,
+            "task_backend": FakeScheduledTaskBackend(),
+            "power_backend": FakePowerBackend(active_scheme="scheme-a"),
+            "subprocess_backend": FakeSubprocessBackend(),
+        }
+
+    def test_apply_blocks_and_rollback_skips_when_runtime_state_turns_unknown(self):
+        for unknown in self._UNKNOWN_SNAPSHOTS:
+            with self.subTest(snapshot=unknown):
+                apply_backend = _RecordingServiceBackend(unknown)
+                backup = apply_plan(
+                    self._plan(self._KNOWN_RUNNING),
+                    write_file=False,
+                    **self._backends(apply_backend),
+                )
+                action_backup = backup["items"][0]["actions"][0]
+
+                self.assertEqual(action_backup["before"], unknown)
+                self.assertIsNone(action_backup["after"])
+                self.assertEqual(action_backup["verify"]["status"], "blocked")
+                self.assertEqual(apply_backend.stop_calls, [])
+                self.assertEqual(apply_backend.start_calls, [])
+                self.assertEqual(apply_backend.set_calls, [])
+
+                rollback_backend = _RecordingServiceBackend(
+                    {"exists": True, "start_type": "disabled", "running": False, "state": "stopped"}
+                )
+                result = rollback_backup(backup, **self._backends(rollback_backend))
+                self.assertEqual(result["attempted"], 0)
+                self.assertEqual(result["errors"], [])
+                self.assertEqual(rollback_backend.stop_calls, [])
+                self.assertEqual(rollback_backend.start_calls, [])
+                self.assertEqual(rollback_backend.set_calls, [])
+
+    def test_known_running_state_still_applies_and_rolls_back(self):
+        backend = _RecordingServiceBackend(dict(self._KNOWN_RUNNING))
+        backup = apply_plan(
+            self._plan(dict(self._KNOWN_RUNNING)), write_file=False, **self._backends(backend)
+        )
+        action_backup = backup["items"][0]["actions"][0]
+
+        self.assertEqual(action_backup["verify"]["status"], "passed")
+        self.assertEqual(backend.stop_calls, ["DiagTrack"])
+        self.assertEqual(backend.set_calls, [("DiagTrack", "disabled")])
+        self.assertEqual(backend.start_calls, [])
+
+        result = rollback_backup(backup, **self._backends(backend))
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(backend.start_calls, ["DiagTrack"])
+        self.assertEqual(backend.snapshot["start_type"], "auto")
+        self.assertTrue(backend.snapshot["running"])
+
+    def test_known_stopped_state_still_applies_and_rolls_back(self):
+        backend = _RecordingServiceBackend(dict(self._KNOWN_STOPPED))
+        backup = apply_plan(
+            self._plan(dict(self._KNOWN_STOPPED)), write_file=False, **self._backends(backend)
+        )
+        action_backup = backup["items"][0]["actions"][0]
+
+        self.assertEqual(action_backup["verify"]["status"], "passed")
+        self.assertEqual(backend.stop_calls, ["DiagTrack"])
+        self.assertEqual(backend.set_calls, [("DiagTrack", "disabled")])
+        self.assertEqual(backend.start_calls, [])
+
+        result = rollback_backup(backup, **self._backends(backend))
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(backend.stop_calls, ["DiagTrack", "DiagTrack"])
+        self.assertEqual(backend.start_calls, [])
+        self.assertEqual(backend.snapshot["start_type"], "auto")
+        self.assertFalse(backend.snapshot["running"])
+
+
+class _RecordingServiceBackend:
+    """Fixed snapshot backend that records every write call."""
+
+    def __init__(self, snapshot: dict):
+        self.snapshot = dict(snapshot)
+        self.stop_calls: list[str] = []
+        self.start_calls: list[str] = []
+        self.set_calls: list[tuple[str, str]] = []
+
+    def get(self, name: str) -> dict:
+        return dict(self.snapshot)
+
+    def stop(self, name: str) -> None:
+        self.stop_calls.append(name)
+        self.snapshot["running"] = False
+
+    def start(self, name: str) -> None:
+        self.start_calls.append(name)
+        self.snapshot["running"] = True
+
+    def set_start_type(self, name: str, start_type: str) -> None:
+        self.set_calls.append((name, start_type))
+        self.snapshot["start_type"] = start_type
 
 
 if __name__ == "__main__":
