@@ -2,27 +2,28 @@
 
 ## 项目定位
 
-皓月定制优化工具：Windows 系统优化 CLI，两档预设（safe/aggressive），从旧版单文件迁移为模块化结构。
+皓月定制优化工具：Windows 系统优化 CLI，单一 `default` 预设，从旧版单文件迁移为模块化结构。
 
 ## 关键命令
 
 ```powershell
+# 以下命令均在仓库根目录执行
+
 # 测试
-python -m unittest discover -s F:/haoyue-optimizer/tests -t F:/haoyue-optimizer -v
+python -m unittest discover -s tests -t . -v
 
 # 只读运行
-$env:PYTHONPATH='F:/haoyue-optimizer'
 python -m haoyue_optimizer.main doctor
-python -m haoyue_optimizer.main plan --preset safe --out safe-plan.json
+python -m haoyue_optimizer.main plan --out plan.json
 
-# 打包（spec 文件名含版本号，版本号变了要改 spec 文件名和 exe name）
-C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓月定制优化工具-v3.spec --distpath F:/haoyue-optimizer/dist --workpath F:/haoyue-optimizer/build
+# 打包（spec 从 __init__.py 读取 VERSION，可在任意目录构建）
+pyinstaller 皓月定制优化工具-v4.spec --distpath dist --workpath build
 ```
 
 ## 安全边界
 
-- 两档预设：`safe`（green 风险项）和 `aggressive`（yellow/red 风险项）。
-- aggressive 项需输入 `AGGRESSIVE` 确认风险，再输入 `APPLY` 执行。
+- 单一 `default` 预设（统一 Win11 专业版配置）。
+- apply 需输入 `APPLY` 确认；repair-store-safe 需输入 `REPAIR` 确认。
 - 写系统设置前必须生成 plan，并通过 `validate_plan_for_apply()`。
 - apply/rollback 需要管理员权限。
 - 不删除旧版 exe / spec；旧版文件在 `legacy/`。
@@ -38,7 +39,7 @@ C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓
 
 ## 预设
 
-两档：`safe`（安全，green 风险项）和 `aggressive`（激进，yellow/red 风险项）。
+单一 `default` 预设（统一 Win11 专业版配置）。
 
 ## 已知坑点
 
@@ -48,8 +49,8 @@ C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓
 - MINGW64 终端 exe 输出中文乱码，Windows cmd/PowerShell 正常
 - Defender WMI Autologgers（`DefenderApiLogger`/`DefenderAuditLogger`）ACL 保护，管理员也写不进去，必须排除
 - 电源方案优化必须先切平衡（`PowerCfgSetActiveAction`）再改参数，不能直接改当前方案
-- 批量替换 preset：`sed -i 's/preset="old"/preset="new"/g' file1.py file2.py`
-- 测试命令：`cd F:/haoyue-optimizer && $env:PYTHONPATH='F:/haoyue-optimizer'; python -m unittest discover -s tests -t . -v`
+- 新增预设：同步更新 `__init__.py` 的 `PRESETS` 与 `DEFAULT_PRESET`，并补 planner 测试
+- 测试命令：`python -m unittest discover -s tests -t . -v`
 
 ## 构建注意事项
 
@@ -68,7 +69,7 @@ C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓
 
 - `RegistrySetAction` 的 action_id = `{qualifier}:registry:{root}\{path}\{name}`
 - 同一注册表路径在不同 Optimization 中出现时，必须用 `qualifier` 区分
-- 添加新 optimization 后跑 `python -m pytest tests/` 检查 action ID 唯一性
+- 添加新 optimization 后跑 `python -m unittest discover -s tests -t .` 检查 action ID 唯一性
 
 ## 注册表类型注意事项
 
@@ -80,6 +81,6 @@ C:/Users/Administrator/build_env/Scripts/pyinstaller.exe F:/haoyue-optimizer/皓
 
 1. 在对应 `optimizations/*.py` 文件中添加 `Optimization(...)`
 2. 确保 action_id 全局唯一（检查是否有 qualifier 冲突）
-3. `cd F:/haoyue-optimizer && python -m pytest tests/` 验证
+3. `python -m unittest discover -s tests -t .` 验证
 4. 更新 `__init__.py` 的 VERSION
 5. `rm -rf build/` + 重新构建 exe
