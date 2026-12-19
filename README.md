@@ -42,3 +42,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Win11-Optimize-Pro.ps1
 ```powershell
 python -m unittest discover -s tests -v
 ```
+
+CI（`.github/workflows/windows-behavior-regression.yml`，PR 与 master push 触发）只运行已审计的安全性测试子集（仅 mock 与临时目录，不执行真实 sc/注册表/服务写操作），与本地使用同一命令：
+
+```powershell
+# 最小回归（回滚错误上报 + sc start/stop 失败）
+python -m unittest -v tests.test_rollback_errors tests.test_service_rollback_errors
+
+# 完整安全子集
+python -m unittest -v tests.test_rollback_errors tests.test_service_rollback_errors tests.test_service_state tests.test_service_state_snapshot tests.test_subprocess_rollback tests.test_docs_version_contract
+```
