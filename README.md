@@ -50,5 +50,5 @@ CI（`.github/workflows/windows-behavior-regression.yml`，PR 与 master push �
 python -m unittest -v tests.test_rollback_errors tests.test_service_rollback_errors
 
 # 完整安全子集
-python -m unittest -v tests.test_rollback_errors tests.test_service_rollback_errors tests.test_service_state tests.test_service_state_snapshot tests.test_subprocess_rollback tests.test_docs_version_contract
+python -m unittest -v tests.test_rollback_errors tests.test_service_rollback_errors tests.test_service_state tests.test_service_state_snapshot tests.test_subprocess_rollback tests.test_docs_version_contract tests.test_backup_report tests.test_atomic_backup
 ```
