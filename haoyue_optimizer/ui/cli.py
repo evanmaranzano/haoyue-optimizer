@@ -7,7 +7,7 @@ from pathlib import Path
 
 from haoyue_optimizer import DEFAULT_PRESET, PRESETS
 from haoyue_optimizer.core.admin import is_admin
-from haoyue_optimizer.core.backup import backup_root, read_backup
+from haoyue_optimizer.core.backup import backup_root, list_backups, read_backup
 from haoyue_optimizer.core.executor import apply_plan, rollback_backup
 from haoyue_optimizer.core.planner import build_plan, build_store_safe_repair_plan
 from haoyue_optimizer.core.report import export_report
@@ -179,7 +179,7 @@ def rollback_menu() -> None:
     if not root.exists():
         print(f"  {DIM}无备份文件{RESET}")
         return
-    backups = sorted(root.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    backups = list_backups(root)[::-1]
     if not backups:
         print(f"  {DIM}无备份文件{RESET}")
         return
